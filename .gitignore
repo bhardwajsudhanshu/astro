@@ -1,0 +1,24 @@
+# Virtual environments & local SDK caches (kept on F: inside .venv/)
+.venv/
+backend/.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/uploads/
+.env
+.env.*
+!.env.example
+
+# Flutter / Dart
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+
+# Next.js / Node
+web/node_modules/
+web/.next/
+web/out/
+web/.env.local

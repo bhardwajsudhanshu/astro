@@ -1,0 +1,245 @@
+"use client";
+
+import type { ChartData, PlanetPosition } from "@/lib/types";
+
+interface KundliChartSvgProps {
+  chart: ChartData;
+  planets: Record<string, PlanetPosition>;
+  styleMode: "north" | "south";
+}
+
+const PLANET_ABBR: Record<string, string> = {
+  Sun: "Su",
+  Moon: "Mo",
+  Mars: "Ma",
+  Mercury: "Me",
+  Jupiter: "Ju",
+  Venus: "Ve",
+  Saturn: "Sa",
+  Rahu: "Ra",
+  Ketu: "Ke",
+};
+
+const NORTH_CENTERS: Record<number, { x: number; y: number }> = {
+  1: { x: 180, y: 90 },
+  2: { x: 90, y: 42 },
+  3: { x: 42, y: 90 },
+  4: { x: 90, y: 180 },
+  5: { x: 42, y: 270 },
+  6: { x: 90, y: 318 },
+  7: { x: 180, y: 270 },
+  8: { x: 270, y: 318 },
+  9: { x: 318, y: 270 },
+  10: { x: 270, y: 180 },
+  11: { x: 318, y: 90 },
+  12: { x: 270, y: 42 },
+};
+
+const SOUTH_COORDS: Record<number, { row: number; col: number }> = {
+  12: { row: 0, col: 0 },
+  1: { row: 0, col: 1 },
+  2: { row: 0, col: 2 },
+  3: { row: 0, col: 3 },
+  4: { row: 1, col: 3 },
+  5: { row: 2, col: 3 },
+  6: { row: 3, col: 3 },
+  7: { row: 3, col: 2 },
+  8: { row: 3, col: 1 },
+  9: { row: 3, col: 0 },
+  10: { row: 2, col: 0 },
+  11: { row: 1, col: 0 },
+};
+
+export function KundliChartSvg({
+  chart,
+  planets,
+  styleMode,
+}: KundliChartSvgProps) {
+  const formatPlanet = (name: string) => {
+    const abbr = PLANET_ABBR[name] ?? name.slice(0, 2);
+    const p = planets[name];
+    if (!p) return abbr;
+    return `${abbr}${p.is_retrograde ? "*" : ""}${p.is_combust ? "^" : ""}`;
+  };
+
+  if (styleMode === "north") {
+    return (
+      <svg
+        viewBox="0 0 360 360"
+        className="mx-auto w-full max-w-[360px] rounded-xl border border-gold/50 bg-obsidian shadow-lg"
+      >
+        <polygon
+          points="180,0 270,90 180,180 90,90"
+          fill="rgba(212,175,55,0.06)"
+        />
+        <rect
+          x="1"
+          y="1"
+          width="358"
+          height="358"
+          fill="none"
+          stroke="rgba(212,175,55,0.75)"
+          strokeWidth="1.4"
+        />
+        <line
+          x1="0"
+          y1="0"
+          x2="360"
+          y2="360"
+          stroke="rgba(212,175,55,0.75)"
+          strokeWidth="1.2"
+        />
+        <line
+          x1="360"
+          y1="0"
+          x2="0"
+          y2="360"
+          stroke="rgba(212,175,55,0.75)"
+          strokeWidth="1.2"
+        />
+        <polygon
+          points="180,0 360,180 180,360 0,180"
+          fill="none"
+          stroke="rgba(212,175,55,0.75)"
+          strokeWidth="1.3"
+        />
+
+        {chart.houses.map((house) => {
+          const pos = NORTH_CENTERS[house.house_number];
+          const planetLabels = house.planets_in_house.map(formatPlanet).join(" ");
+          return (
+            <g key={house.house_number}>
+              <text
+                x={pos.x}
+                y={planetLabels ? pos.y - 8 : pos.y + 4}
+                textAnchor="middle"
+                fill="#F3D98B"
+                fontSize="11"
+                fontWeight="700"
+              >
+                {house.sign_index}
+              </text>
+              {planetLabels && (
+                <text
+                  x={pos.x}
+                  y={pos.y + 10}
+                  textAnchor="middle"
+                  fill="#F4F6FB"
+                  fontSize="11"
+                  fontWeight="600"
+                >
+                  {planetLabels}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    );
+  }
+
+  const bySign = new Map(chart.houses.map((h) => [h.sign_index, h]));
+
+  return (
+    <svg
+      viewBox="0 0 360 360"
+      className="mx-auto w-full max-w-[360px] rounded-xl border border-gold/50 bg-obsidian shadow-lg"
+    >
+      {Object.entries(SOUTH_COORDS).map(([signKey, { row, col }]) => {
+        const signIdx = Number(signKey);
+        const house = bySign.get(signIdx);
+        const isAsc = signIdx === chart.ascendant_sign_index;
+        const x = col * 90;
+        const y = row * 90;
+        const planetsLabel = (house?.planets_in_house ?? [])
+          .map(formatPlanet)
+          .join(" ");
+
+        return (
+          <g key={signIdx}>
+            <rect
+              x={x}
+              y={y}
+              width="90"
+              height="90"
+              fill={isAsc ? "rgba(212,175,55,0.08)" : "none"}
+              stroke="rgba(212,175,55,0.75)"
+              strokeWidth="1.2"
+            />
+            {isAsc && (
+              <>
+                <line
+                  x1={x}
+                  y1={y + 14}
+                  x2={x + 14}
+                  y2={y}
+                  stroke="#D4AF37"
+                  strokeWidth="1.2"
+                />
+                <line
+                  x1={x}
+                  y1={y + 20}
+                  x2={x + 20}
+                  y2={y}
+                  stroke="#D4AF37"
+                  strokeWidth="1.2"
+                />
+              </>
+            )}
+            <text
+              x={x + 45}
+              y={y + 17}
+              textAnchor="middle"
+              fill={isAsc ? "#D4AF37" : "#9EA5C4"}
+              fontSize="10"
+              fontWeight="700"
+            >
+              {(house?.sign_name ?? "").slice(0, 3)}
+              {isAsc ? " • Asc" : ""}
+            </text>
+            {planetsLabel && (
+              <text
+                x={x + 45}
+                y={y + 52}
+                textAnchor="middle"
+                fill="#F4F6FB"
+                fontSize="11"
+                fontWeight="600"
+              >
+                {planetsLabel}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      <rect
+        x="90"
+        y="90"
+        width="180"
+        height="180"
+        fill="none"
+        stroke="rgba(212,175,55,0.75)"
+        strokeWidth="1.2"
+      />
+      <text
+        x="180"
+        y="172"
+        textAnchor="middle"
+        fill="#F3D98B"
+        fontSize="13"
+        fontWeight="700"
+      >
+        {chart.chart_type} Chart
+      </text>
+      <text
+        x="180"
+        y="194"
+        textAnchor="middle"
+        fill="#9EA5C4"
+        fontSize="12"
+      >
+        Lagna: {chart.ascendant_sign_name}
+      </text>
+    </svg>
+  );
+}
