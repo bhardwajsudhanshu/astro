@@ -87,7 +87,7 @@ CHAPTER_SPECS: tuple[ChapterSpec, ...] = (
     ChapterSpec(42, "Combinations for Penury", 412, 415, "penury_yoga"),
     ChapterSpec(43, "Longevity", 416, 438, "longevity_maraka"),
     ChapterSpec(44, "Maraka (Killer) Planets", 439, 447, "longevity_maraka"),
-    ChapterSpec(45, "Avasthas of Planets", 448, 482, "avastha_effect"),
+    ChapterSpec(45, "Avasthas of Planets", 448, 481, "avastha_effect"),
 )
 
 PLANETS = (
@@ -264,9 +264,9 @@ HEADER_NOISE_RE = re.compile(
     r"(?:chapter|chepter|c-hapter|ctrpter|clapter|ehapter)\s+[0-9il]+\.?|\d{1,3})$"
 )
 
-# Normalize leading OCR digits like "I.", "ll2.", "ll0 ", ". 54.", "122,"
+# Normalize leading OCR digits like "I.", "ll2.", "ll0 ", ". 54.", "122,", "52.63.", "99.IIO.", "III.I22."
 OCR_SHLOKA_NUM_LINE_RE = re.compile(
-    r"(?m)^[.\s'\"]*([Il0-9](?:\s*[Il0-9]){0,2}(?:\s*[-–]\s*[Il0-9]{1,3})?)(?:[.,]|\s+(?=(?:If|Should|The|EFFECTS|O\s+Brahmin|One|In\s+the)\b))\s*([A-Za-z\"'(\[].+)"
+    r"(?m)^[.\s'\"]*([IlO0-9](?:\s*[IlO0-9]){0,2}(?:\s*[-–.]\s*[IlO0-9]{1,3})?)(?:[.,]|\s+(?=(?:If|Should|The|EFFECTS|O\s+Brahmin|One|In\s+the)\b))\s*(?:[zZ]\s+)?([A-Za-z\"'(\[].+)"
 )
 
 SHLOKA_START_RE = re.compile(
@@ -313,14 +313,16 @@ def clean_page_text(raw_text: str) -> str:
             continue
         for pattern, repl in OCR_REPLACEMENTS:
             line = re.sub(pattern, repl, line)
-        # Fix leading OCR 'I'/'l' in shloka numbering e.g. 'I. EFFECTS' or 'll2. If' or 'll0 If'
+        # Fix leading OCR 'I'/'l'/'O' in shloka numbering e.g. 'I. EFFECTS', '52.63.', 'III.I22.'
         m_num = OCR_SHLOKA_NUM_LINE_RE.match(line)
         if m_num:
             raw_n = (
                 m_num.group(1)
                 .replace("I", "1")
                 .replace("l", "1")
+                .replace("O", "0")
                 .replace(" ", "")
+                .replace(".", "-")
             )
             if re.match(r"^\d{1,3}(?:[-–]\d{1,3})?$", raw_n):
                 line = f"{raw_n}. {m_num.group(2)}"
@@ -420,6 +422,18 @@ def _detect_condition_json(
         ]
         if matched_avasthas:
             cond["avasthas"] = matched_avasthas
+        m_prim = re.search(
+            r"EFFECTS\s+OF\s+(?:THE\s+|AVASTHAS\s+OF\s+)?("
+            + "|".join(PLANETS)
+            + r"|SU/V|MERCURI)",
+            title,
+            re.I,
+        )
+        if m_prim:
+            raw_p = m_prim.group(1).upper()
+            p_norm = "Sun" if "SU" in raw_p else "Mercury" if "MERCUR" in raw_p else raw_p.title()
+            cond["primary_planet"] = p_norm
+            cond["avastha_system"] = "Sayanadi"
 
     return category, cond
 
@@ -464,7 +478,7 @@ def extract_rules_from_chapter(
         if last_num == 0 and head_num <= 20:
             matches.append(m)
             last_num = tail_num
-        elif last_num < head_num <= last_num + 8:
+        elif last_num < head_num <= last_num + 20:
             matches.append(m)
             last_num = tail_num
 

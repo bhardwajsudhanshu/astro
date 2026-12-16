@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/network/api_client.dart';
 import 'auth/domain/auth_models.dart';
@@ -125,6 +126,21 @@ class AstroRepository {
       },
     );
     return KundliReportModel.fromJson(resp.data!);
+  }
+
+  Future<File> downloadKundliBphsPdf({
+    required String reportId,
+    String chartStyle = 'north',
+  }) async {
+    final resp = await _client.dio.get<List<int>>(
+      '/kundli/$reportId/pdf',
+      queryParameters: {'chart_style': chartStyle},
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/AstroAI_BPHS_Kundli_$reportId.pdf');
+    await file.writeAsBytes(resp.data!, flush: true);
+    return file;
   }
 
   Future<PalmistryReportModel> analyzePalm({

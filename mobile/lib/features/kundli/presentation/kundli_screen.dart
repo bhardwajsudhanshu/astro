@@ -84,6 +84,34 @@ class _KundliScreenState extends ConsumerState<KundliScreen>
     );
   }
 
+  Future<void> _downloadBphsPdf() async {
+    final report = _report;
+    if (report == null) return;
+    final style =
+        _chartStyle == KundliChartStyle.northIndian ? 'north' : 'south';
+    try {
+      final file = await ref.read(astroRepositoryProvider).downloadKundliBphsPdf(
+            reportId: report.id,
+            chartStyle: style,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Saved Complete BPHS PDF: ${file.path}'),
+          backgroundColor: AstroColors.nebulaTeal,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('PDF download failed: $e'),
+          backgroundColor: AstroColors.crimsonAlert,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(activeProfileProvider);
@@ -92,12 +120,18 @@ class _KundliScreenState extends ConsumerState<KundliScreen>
       appBar: AppBar(
         title: Text(profile?.profileName ?? 'Vedic Kundli'),
         actions: [
-          if (_report != null)
+          if (_report != null) ...[
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf_outlined, color: AstroColors.gold),
+              tooltip: 'Download Complete BPHS PDF',
+              onPressed: _downloadBphsPdf,
+            ),
             IconButton(
               icon: const Icon(Icons.chat_bubble_outline, color: AstroColors.gold),
               tooltip: 'Ask AI Astrologer',
               onPressed: _openChatAboutKundli,
             ),
+          ],
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _isLoading ? null : () => _loadKundli(forceRegenerate: true),

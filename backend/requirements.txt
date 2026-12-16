@@ -14,3 +14,5 @@ openai>=1.58.0
 httpx>=0.28.0,<1.0.0
 python-multipart>=0.0.18
 email-validator>=2.2.0
+pymupdf>=1.24.0
+reportlab>=4.2.0

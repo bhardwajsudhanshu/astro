@@ -12,10 +12,13 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import Settings
+from app.core.database import AsyncSessionLocal, engine
 from app.main import app
 from app.models import Base, GenderType
 from app.services.ai_orchestrator import build_gemini_client
 from app.services.astro_engine import AstroEngine
+from app.services.bphs_matcher import BPHSMatcherService
+from app.services.kundli_pdf_service import KundliPdfService
 from app.services.numerology_engine import NumerologyEngine
 
 
@@ -76,6 +79,79 @@ def test_astro_engine_lahiri_kundli_deterministic() -> None:
     assert dashas[0].start_date == date(1995, 8, 15)
     assert result.vimshottari_dasha.current_active.mahadasha in result.planets
     assert len(result.yogas) >= 9
+
+    # Stage 2 BPHS extended checks
+    ext = result.bphs_extended
+    assert ext is not None
+    assert len(ext.shodashvarga) == 10  # Ascendant + 9 planets
+    assert len(ext.vimsopaka_bala) == 9
+    assert len(ext.shadbala) == 7
+    assert set(ext.upagrahas.keys()) == {
+        "Dhuma", "Vyatipata", "Parivesha", "Indrachapa", "Upaketu", "Gulika", "Pranapada"
+    }
+    assert len(ext.bhava_padas) == 12
+    assert len(ext.chara_karakas) == 7
+    assert len(ext.avasthas) == 9
+    assert len(ext.bhava_lord_placements) == 12
+
+
+@pytest.mark.asyncio
+async def test_bphs_matcher_queries_postgres_with_zero_ai() -> None:
+    raw = AstroEngine().calculate_kundli(
+        dob=date(1995, 8, 15),
+        tob=time(9, 30, 0),
+        latitude=28.6139,
+        longitude=77.2090,
+        timezone_offset=5.5,
+        reference_date=date(2026, 12, 16),
+    )
+    try:
+        async with AsyncSessionLocal() as db:
+            dossier = await BPHSMatcherService().match_chart(db=db, raw_kundli=raw)
+    finally:
+        await engine.dispose()
+
+    assert dossier.total_rules_matched >= 20
+    assert len(dossier.bhava_lord_effects) >= 8
+    assert len(dossier.planetary_avasthas) >= 5
+    assert len(dossier.house_by_house_effects) >= 5
+
+
+@pytest.mark.asyncio
+async def test_bphs_kundli_pdf_generation_north_and_south() -> None:
+    raw = AstroEngine().calculate_kundli(
+        dob=date(1995, 8, 15),
+        tob=time(9, 30, 0),
+        latitude=28.6139,
+        longitude=77.2090,
+        timezone_offset=5.5,
+        reference_date=date(2026, 12, 16),
+    )
+    try:
+        async with AsyncSessionLocal() as db:
+            dossier = await BPHSMatcherService().match_chart(db=db, raw_kundli=raw)
+    finally:
+        await engine.dispose()
+
+    pdf_svc = KundliPdfService()
+    north_bytes = pdf_svc.generate_pdf(
+        profile_name="Aarav Sharma",
+        birth_profile=None,
+        raw_kundli=raw,
+        dossier=dossier,
+        chart_style="north",
+    )
+    south_bytes = pdf_svc.generate_pdf(
+        profile_name="Aarav Sharma",
+        birth_profile=None,
+        raw_kundli=raw,
+        dossier=dossier,
+        chart_style="south",
+    )
+    assert north_bytes.startswith(b"%PDF-")
+    assert south_bytes.startswith(b"%PDF-")
+    assert len(north_bytes) > 20_000
+    assert len(south_bytes) > 20_000
 
 
 def test_numerology_engine_loshu_and_planes() -> None:

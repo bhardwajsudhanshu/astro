@@ -297,6 +297,162 @@ class YogaDetectionResult(BaseModel):
     details: str
 
 
+class VargaPlanetPlacement(BaseModel):
+    """Sign placement (1..12) across all 16 Parashari Shodashvarga divisions."""
+
+    D1: int = Field(ge=1, le=12)
+    D2: int = Field(ge=1, le=12)
+    D3: int = Field(ge=1, le=12)
+    D4: int = Field(ge=1, le=12)
+    D7: int = Field(ge=1, le=12)
+    D9: int = Field(ge=1, le=12)
+    D10: int = Field(ge=1, le=12)
+    D12: int = Field(ge=1, le=12)
+    D16: int = Field(ge=1, le=12)
+    D20: int = Field(ge=1, le=12)
+    D24: int = Field(ge=1, le=12)
+    D27: int = Field(ge=1, le=12)
+    D30: int = Field(ge=1, le=12)
+    D40: int = Field(ge=1, le=12)
+    D45: int = Field(ge=1, le=12)
+    D60: int = Field(ge=1, le=12)
+
+
+class VimsopakaStrength(BaseModel):
+    """BPHS Ch. 7 Vimsopaka Bala (out of 20.0) across Varga groups."""
+
+    planet: str
+    shadvarga: float
+    saptavarga: float
+    dasavarga: float
+    shodashvarga: float
+
+
+class ShadbalaResult(BaseModel):
+    """BPHS Ch. 27-28 Six-Fold Planetary Strength + Ishta/Kashta Bala."""
+
+    planet: str
+    sthana_bala: float
+    dig_bala: float
+    kala_bala: float
+    cheshta_bala: float
+    naisargika_bala: float
+    drik_bala: float
+    total_virupas: float
+    total_rupas: float
+    required_rupas: float
+    is_strong: bool
+    ishta_bala: float
+    kashta_bala: float
+
+
+class UpagrahaPosition(BaseModel):
+    """BPHS Ch. 3 & 25 Non-Luminous Sub-Planet (Dhuma..Gulika, Pranapada)."""
+
+    name: str
+    longitude: float = Field(ge=0.0, lt=360.0)
+    sign_index: int = Field(ge=1, le=12)
+    sign_name: str
+    whole_sign_house: int = Field(ge=1, le=12)
+    formatted_degree: str
+
+
+class BhavaPadaItem(BaseModel):
+    """BPHS Ch. 29-30 Arudha Pada (AL, A2..A12, Upapada UL)."""
+
+    house_number: int = Field(ge=1, le=12)
+    code: str
+    sign_index: int = Field(ge=1, le=12)
+    sign_name: str
+    pada_house_from_lagna: int = Field(ge=1, le=12)
+
+
+class CharaKarakaItem(BaseModel):
+    """BPHS Ch. 32 Jaimini/Parashari Chara Karaka (AK..DK)."""
+
+    karaka_code: str
+    karaka_name: str
+    planet: str
+    degree_in_sign: float
+    navamsa_sign_index: int = Field(ge=1, le=12)
+    navamsa_sign_name: str
+
+
+class PlanetAvasthaState(BaseModel):
+    """BPHS Ch. 45 Planetary States (Baladi, Jagradadi, Deeptadi, Lajjitadi, Sayanadi)."""
+
+    planet: str
+    baladi: str
+    jagradadi: str
+    deeptadi: str
+    lajjitadi: list[str] = Field(default_factory=list)
+    sayanadi: str
+
+
+class BhavaLordPlacement(BaseModel):
+    """BPHS Ch. 24 Mapping of each Bhava Lord (1..12) to its occupied House."""
+
+    lord_house: int = Field(ge=1, le=12)
+    lord_planet: str
+    placed_house: int = Field(ge=1, le=12)
+    placed_sign_name: str
+    dignity: str
+
+
+class LagnaFunctionalProfile(BaseModel):
+    """BPHS Ch. 34 Ascendant-specific Yogakarakas, Benefics, Malefics, and Marakas."""
+
+    lagna_sign: str
+    yogakarakas: list[str] = Field(default_factory=list)
+    functional_benefics: list[str] = Field(default_factory=list)
+    functional_malefics: list[str] = Field(default_factory=list)
+    maraka_planets: list[str] = Field(default_factory=list)
+
+
+class BPHSExtendedData(BaseModel):
+    """Complete deterministic BPHS Vol. 1 astronomical & rule-ready parameters."""
+
+    shodashvarga: dict[str, VargaPlanetPlacement]
+    vimsopaka_bala: dict[str, VimsopakaStrength]
+    shadbala: dict[str, ShadbalaResult]
+    upagrahas: dict[str, UpagrahaPosition]
+    bhava_padas: list[BhavaPadaItem]
+    chara_karakas: list[CharaKarakaItem]
+    karakamsa_sign_index: int = Field(ge=1, le=12)
+    karakamsa_sign_name: str
+    avasthas: dict[str, PlanetAvasthaState]
+    bhava_lord_placements: list[BhavaLordPlacement]
+    lagna_functional_profile: LagnaFunctionalProfile
+
+
+class BPHSRuleMatch(BaseModel):
+    """Single BPHS book shloka/commentary matched deterministically from PostgreSQL."""
+
+    rule_code: str
+    chapter_number: int
+    shloka_range: str
+    page_number: int
+    rule_category: str
+    title: str
+    match_reason: str
+    shloka_text: str
+    commentary_notes: str
+
+
+class BPHSMatchedDossier(BaseModel):
+    """Complete zero-LLM-cost BPHS Vol. 1 report dossier assembled from PostgreSQL."""
+
+    lagna_and_functional_nature: list[BPHSRuleMatch] = Field(default_factory=list)
+    bhava_lord_effects: list[BPHSRuleMatch] = Field(default_factory=list)
+    house_by_house_effects: list[BPHSRuleMatch] = Field(default_factory=list)
+    active_yogas_and_doshas: list[BPHSRuleMatch] = Field(default_factory=list)
+    planetary_avasthas: list[BPHSRuleMatch] = Field(default_factory=list)
+    karakamsa_and_padas: list[BPHSRuleMatch] = Field(default_factory=list)
+    upagraha_effects: list[BPHSRuleMatch] = Field(default_factory=list)
+    strength_and_longevity_principles: list[BPHSRuleMatch] = Field(default_factory=list)
+    total_rules_matched: int = 0
+
+
 class RawKundliData(BaseModel):
     """Complete deterministic output of Swiss Ephemeris Kundli Engine."""
 
@@ -316,6 +472,7 @@ class RawKundliData(BaseModel):
     bhava_chalit_chart: ChartData
     vimshottari_dasha: DashaTimeline
     yogas: list[YogaDetectionResult]
+    bphs_extended: BPHSExtendedData | None = None
 
 
 # ---------------------------------------------------------------------------

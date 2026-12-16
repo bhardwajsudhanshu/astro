@@ -23,6 +23,10 @@ from app.schemas import (
     RawKundliData,
     YogaDetectionResult,
 )
+from app.services.bphs_calculations import (
+    compute_bphs_extended,
+    detect_extended_bphs_yogas,
+)
 
 # Module-level lock because pyswisseph maintains global C state for sidereal mode / ephe path.
 _SWE_LOCK = threading.Lock()
@@ -438,6 +442,34 @@ class AstroEngine:
                 swe.FLG_SIDEREAL,
             )
 
+            # Local sunrise & sunset for Gulika, Pranapada, and Kala Bala
+            sunrise_jd: float | None = None
+            sunset_jd: float | None = None
+            try:
+                local_midnight_jd = jd_ut - (
+                    (local_dt.hour + local_dt.minute / 60.0 + local_dt.second / 3600.0)
+                    / 24.0
+                )
+                sr_res = swe.rise_trans(
+                    local_midnight_jd,
+                    swe.SUN,
+                    swe.CALC_RISE | swe.BIT_DISC_CENTER,
+                    (longitude, latitude, 0.0),
+                )
+                if sr_res[0] == 0:
+                    sunrise_jd = float(sr_res[1][0])
+                    ss_res = swe.rise_trans(
+                        sunrise_jd,
+                        swe.SUN,
+                        swe.CALC_SET | swe.BIT_DISC_CENTER,
+                        (longitude, latitude, 0.0),
+                    )
+                    if ss_res[0] == 0:
+                        sunset_jd = float(ss_res[1][0])
+            except swe.Error:
+                sunrise_jd = None
+                sunset_jd = None
+
         cusp_list = list(cusps_raw)
         if len(cusp_list) == 13:
             bhava_madhyas = [_normalize_deg(float(c)) for c in cusp_list[1:13]]
@@ -545,6 +577,20 @@ class AstroEngine:
         )
 
         yogas = self._detect_yogas(planets=planets, ascendant=ascendant)
+        yogas.extend(detect_extended_bphs_yogas(planets=planets, ascendant=ascendant))
+
+        with _SWE_LOCK:
+            swe.set_sid_mode(swe.SIDM_LAHIRI)
+            bphs_extended = compute_bphs_extended(
+                planets=planets,
+                ascendant=ascendant,
+                jd_ut=jd_ut,
+                latitude=latitude,
+                longitude=longitude,
+                local_dt=local_dt,
+                sunrise_jd=sunrise_jd,
+                sunset_jd=sunset_jd,
+            )
 
         return RawKundliData(
             ayanamsa_type="LAHIRI",
@@ -563,6 +609,7 @@ class AstroEngine:
             bhava_chalit_chart=bhava_chalit_chart,
             vimshottari_dasha=dasha_timeline,
             yogas=yogas,
+            bphs_extended=bphs_extended,
         )
 
     @staticmethod

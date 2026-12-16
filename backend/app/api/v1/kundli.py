@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import date, time
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,9 +17,19 @@ from app.api.deps import get_current_user
 from app.core.database import get_db_session
 from app.core.redis_client import cache_get_json, cache_set_json, check_rate_limit
 from app.models import BirthProfile, KundliReport, User
-from app.schemas import KundliGenerateRequest, KundliReportRead, RawKundliData
+from app.schemas import (
+    BPHSMatchedDossier,
+    BirthProfileRead,
+    KundliAIInterpretation,
+    KundliGenerateRequest,
+    KundliReportRead,
+    RawKundliData,
+    RemedyItem,
+)
 from app.services.ai_orchestrator import AIOrchestrationError, AIOrchestrator
 from app.services.astro_engine import AstroEngine
+from app.services.bphs_matcher import BPHSMatcherService
+from app.services.kundli_pdf_service import KundliPdfService
 
 router = APIRouter(prefix="/kundli", tags=["Kundli"])
 
@@ -90,19 +101,25 @@ async def generate_kundli_report(
             profile_name=profile.profile_name,
             language=target_lang,
         )
-    except AIOrchestrationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
+        ai_data = ai_result.data.model_dump(mode="json")
+        ai_provider = ai_result.provider
+        ai_model = ai_result.model
+    except AIOrchestrationError:
+        dossier = await BPHSMatcherService().match_chart(db=db, raw_kundli=raw_kundli)
+        ai_data = _build_bphs_fallback_interpretation(
+            raw_kundli=raw_kundli,
+            dossier=dossier,
+        ).model_dump(mode="json")
+        ai_provider = "bphs_postgres"
+        ai_model = "bphs_vol1_deterministic"
 
     report = KundliReport(
         profile_id=profile.id,
         raw_astronomical_json=raw_kundli.model_dump(mode="json"),
-        ai_interpretation_json=ai_result.data.model_dump(mode="json"),
+        ai_interpretation_json=ai_data,
         language=target_lang,
-        ai_provider=ai_result.provider,
-        ai_model=ai_result.model,
+        ai_provider=ai_provider,
+        ai_model=ai_model,
     )
     db.add(report)
     await db.commit()
@@ -160,6 +177,169 @@ async def get_kundli_report(
             detail="Kundli report not found.",
         )
     return KundliReportRead.model_validate(report)
+
+
+@router.get("/{report_id}/bphs-dossier", response_model=BPHSMatchedDossier)
+async def get_kundli_bphs_dossier(
+    report_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> BPHSMatchedDossier:
+    """Return all deterministic BPHS Vol. 1 rules matched from PostgreSQL (0 AI tokens)."""
+    stmt = (
+        select(KundliReport)
+        .join(BirthProfile, KundliReport.profile_id == BirthProfile.id)
+        .where(
+            KundliReport.id == report_id,
+            BirthProfile.user_id == current_user.id,
+        )
+    )
+    result = await db.execute(stmt)
+    report = result.scalar_one_or_none()
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Kundli report not found.",
+        )
+
+    raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
+    if raw_kundli.bphs_extended is None:
+        prof_res = await db.execute(
+            select(BirthProfile).where(BirthProfile.id == report.profile_id)
+        )
+        profile = prof_res.scalar_one()
+        raw_kundli = await asyncio.to_thread(
+            AstroEngine().calculate_kundli,
+            dob=profile.dob,
+            tob=profile.tob,
+            latitude=profile.latitude,
+            longitude=profile.longitude,
+            timezone_offset=profile.timezone_offset,
+        )
+
+    matcher = BPHSMatcherService()
+    return await matcher.match_chart(db=db, raw_kundli=raw_kundli)
+
+
+@router.get("/{report_id}/pdf")
+async def download_kundli_bphs_pdf(
+    report_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    chart_style: Annotated[Literal["north", "south"], Query()] = "north",
+) -> Response:
+    """Generate and stream the complete branded BPHS Vol. 1 Kundli PDF (0 AI tokens)."""
+    stmt = (
+        select(KundliReport, BirthProfile)
+        .join(BirthProfile, KundliReport.profile_id == BirthProfile.id)
+        .where(
+            KundliReport.id == report_id,
+            BirthProfile.user_id == current_user.id,
+        )
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Kundli report not found.",
+        )
+
+    report, profile = row
+    raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
+    if raw_kundli.bphs_extended is None:
+        raw_kundli = await asyncio.to_thread(
+            AstroEngine().calculate_kundli,
+            dob=profile.dob,
+            tob=profile.tob,
+            latitude=profile.latitude,
+            longitude=profile.longitude,
+            timezone_offset=profile.timezone_offset,
+        )
+
+    dossier = await BPHSMatcherService().match_chart(db=db, raw_kundli=raw_kundli)
+    ai_interp = (
+        KundliAIInterpretation.model_validate(report.ai_interpretation_json)
+        if report.ai_interpretation_json
+        else None
+    )
+    pdf_bytes = await asyncio.to_thread(
+        KundliPdfService().generate_pdf,
+        profile_name=profile.profile_name,
+        birth_profile=BirthProfileRead.model_validate(profile),
+        raw_kundli=raw_kundli,
+        dossier=dossier,
+        ai_interpretation=ai_interp,
+        chart_style=chart_style,
+    )
+
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", profile.profile_name).strip("_") or "Native"
+    filename = f"AstroAI_BPHS_Kundli_{safe_name}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _build_bphs_fallback_interpretation(
+    raw_kundli: RawKundliData,
+    dossier: BPHSMatchedDossier,
+) -> KundliAIInterpretation:
+    """Assemble structured synthesis directly from matched BPHS PostgreSQL rules if Gemini is offline."""
+    dasha = raw_kundli.vimshottari_dasha.current_active
+    ext = raw_kundli.bphs_extended
+    yogakarakas = (
+        ", ".join(ext.lagna_functional_profile.yogakarakas) if ext else "None"
+    )
+
+    def _pick_for_house(house_num: int, fallback: str) -> str:
+        parts = [
+            f"[BPHS Ch.{r.chapter_number} S.{r.shloka_range}] {r.shloka_text[:550]}"
+            for r in dossier.bhava_lord_effects
+            if f"House {house_num} Lord" in r.match_reason
+        ]
+        return "\n\n".join(parts) if parts else fallback
+
+    return KundliAIInterpretation(
+        executive_summary=(
+            f"Ascendant is {raw_kundli.ascendant.sign_name} ({raw_kundli.ascendant.formatted_degree}) "
+            f"in {raw_kundli.ascendant.nakshatra.name} Nakshatra. Moon is in "
+            f"{raw_kundli.planets['Moon'].sign_name} ({raw_kundli.vimshottari_dasha.birth_nakshatra}). "
+            f"Active Vimshottari period: {dasha.mahadasha} MD / {dasha.antardasha} AD. "
+            f"Yogakaraka planet(s): {yogakarakas}. Matched {dossier.total_rules_matched} BPHS rules."
+        ),
+        core_personality_and_lagna=_pick_for_house(
+            1,
+            f"Lagna in {raw_kundli.ascendant.sign_name} ruled by {raw_kundli.ascendant.sign_lord}.",
+        ),
+        career_and_financial_growth=_pick_for_house(
+            10,
+            f"10th House falls in {raw_kundli.d1_chart.houses[9].sign_name} ruled by {raw_kundli.d1_chart.houses[9].sign_lord}.",
+        ),
+        marriage_and_relationships=_pick_for_house(
+            7,
+            f"7th House falls in {raw_kundli.d1_chart.houses[6].sign_name} ruled by {raw_kundli.d1_chart.houses[6].sign_lord}.",
+        ),
+        health_tendencies=_pick_for_house(
+            6,
+            f"6th House falls in {raw_kundli.d1_chart.houses[5].sign_name} ruled by {raw_kundli.d1_chart.houses[5].sign_lord}.",
+        ),
+        active_dasha_forecast=(
+            f"Currently running {dasha.mahadasha} Mahadasha ({dasha.mahadasha_start} to {dasha.mahadasha_end}) "
+            f"and {dasha.antardasha} Antardasha ({dasha.antardasha_start} to {dasha.antardasha_end})."
+        ),
+        yoga_and_dosha_insights=[
+            f"{y.name}: {y.details}" for y in raw_kundli.yogas if y.is_present
+        ],
+        traditional_vedic_remedies=[
+            RemedyItem(
+                category="mantra",
+                title=f"Honor Lagna Lord ({raw_kundli.ascendant.sign_lord})",
+                instruction=f"Recite the traditional Vedic mantra for {raw_kundli.ascendant.sign_lord} and practice mindful charity.",
+                recommended_day=None,
+            )
+        ],
+    )
 
 
 @router.post("/public-free", response_model=RawKundliData)

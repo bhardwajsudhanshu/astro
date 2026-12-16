@@ -124,6 +124,103 @@ export interface YogaDetectionResult {
   details: string;
 }
 
+export interface BPHSRuleMatch {
+  rule_code: string;
+  chapter_number: number;
+  shloka_range: string;
+  page_number: number;
+  rule_category: string;
+  title: string;
+  match_reason: string;
+  shloka_text: string;
+  commentary_notes: string;
+}
+
+export interface BPHSMatchedDossier {
+  lagna_and_functional_nature: BPHSRuleMatch[];
+  bhava_lord_effects: BPHSRuleMatch[];
+  house_by_house_effects: BPHSRuleMatch[];
+  active_yogas_and_doshas: BPHSRuleMatch[];
+  planetary_avasthas: BPHSRuleMatch[];
+  karakamsa_and_padas: BPHSRuleMatch[];
+  upagraha_effects: BPHSRuleMatch[];
+  strength_and_longevity_principles: BPHSRuleMatch[];
+  total_rules_matched: number;
+}
+
+export interface BPHSExtendedData {
+  shodashvarga: Record<string, Record<string, number>>;
+  vimsopaka_bala: Record<
+    string,
+    {
+      planet: string;
+      shadvarga: number;
+      saptavarga: number;
+      dasavarga: number;
+      shodashvarga: number;
+    }
+  >;
+  shadbala: Record<
+    string,
+    {
+      planet: string;
+      sthana_bala: number;
+      dig_bala: number;
+      kala_bala: number;
+      cheshta_bala: number;
+      naisargika_bala: number;
+      drik_bala: number;
+      total_virupas: number;
+      total_rupas: number;
+      required_rupas: number;
+      is_strong: boolean;
+      ishta_bala: number;
+      kashta_bala: number;
+    }
+  >;
+  upagrahas: Record<
+    string,
+    {
+      name: string;
+      sign_name: string;
+      whole_sign_house: number;
+      formatted_degree: string;
+    }
+  >;
+  bhava_padas: Array<{
+    house_number: number;
+    code: string;
+    sign_name: string;
+    pada_house_from_lagna: number;
+  }>;
+  chara_karakas: Array<{
+    karaka_code: string;
+    karaka_name: string;
+    planet: string;
+    degree_in_sign: number;
+    navamsa_sign_name: string;
+  }>;
+  karakamsa_sign_name: string;
+  avasthas: Record<
+    string,
+    {
+      planet: string;
+      baladi: string;
+      jagradadi: string;
+      deeptadi: string;
+      lajjitadi: string[];
+      sayanadi: string;
+    }
+  >;
+  lagna_functional_profile: {
+    lagna_sign: string;
+    yogakarakas: string[];
+    functional_benefics: string[];
+    functional_malefics: string[];
+    maraka_planets: string[];
+  };
+}
+
 export interface RawKundliData {
   ayanamsa_type: "LAHIRI";
   ayanamsa_value: number;
@@ -141,6 +238,7 @@ export interface RawKundliData {
   bhava_chalit_chart: ChartData;
   vimshottari_dasha: DashaTimeline;
   yogas: YogaDetectionResult[];
+  bphs_extended?: BPHSExtendedData | null;
 }
 
 export interface RemedyItem {

@@ -24,13 +24,19 @@ import {
 } from "@/components/CityLocationPicker";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
 import { RazorpayCheckoutModal } from "@/components/RazorpayCheckoutModal";
-import { API_BASE_URL, apiFetch, ApiError } from "@/lib/api";
+import {
+  API_BASE_URL,
+  apiFetch,
+  ApiError,
+  resolveApiBaseUrl,
+} from "@/lib/api";
 import {
   downloadKundliPdf,
   downloadNumerologyPdf,
   downloadPalmistryPdf,
 } from "@/lib/pdfExport";
 import type {
+  BPHSMatchedDossier,
   BirthProfile,
   ChatMessage,
   ChatSession,
@@ -47,7 +53,7 @@ interface DashboardClientProps {
 }
 
 type DashboardTab = "kundli" | "palmistry" | "numerology";
-type KundliSubTab = "overview" | "planets" | "dasha" | "yogas";
+type KundliSubTab = "overview" | "planets" | "dasha" | "yogas" | "bphs";
 
 export function DashboardClient({ initialUser }: DashboardClientProps) {
   const router = useRouter();
@@ -61,6 +67,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   const [showNewProfile, setShowNewProfile] = useState(false);
 
   const [kundliReport, setKundliReport] = useState<KundliReport | null>(null);
+  const [bphsDossier, setBphsDossier] = useState<BPHSMatchedDossier | null>(null);
   const [chartStyle, setChartStyle] = useState<"north" | "south">("north");
   const [chartLayer, setChartLayer] = useState<"D1" | "D9" | "BHAVA_CHALIT">("D1");
 
@@ -95,7 +102,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   const generateKundliForProfile = useCallback(
     async (profileId: string, lang: LanguageCode, force = false) => {
       setBusyMessage(
-        "Computing Swiss Ephemeris positions & Gemini Jyotish synthesis..."
+        "Computing Swiss Ephemeris positions & BPHS Kundli synthesis..."
       );
       setErrorBanner(null);
       try {
@@ -108,6 +115,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
           }),
         });
         setKundliReport(report);
+        setBphsDossier(null);
       } catch (err) {
         setErrorBanner(
           err instanceof Error ? err.message : "Kundli generation failed"
@@ -118,6 +126,50 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
     },
     []
   );
+
+  async function loadBphsDossier(reportId: string) {
+    if (bphsDossier) return;
+    setBusyMessage("Fetching BPHS Vol. 1 rules from PostgreSQL...");
+    try {
+      const dossier = await apiFetch<BPHSMatchedDossier>(
+        `/kundli/${reportId}/bphs-dossier`
+      );
+      setBphsDossier(dossier);
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Could not load BPHS dossier"
+      );
+    } finally {
+      setBusyMessage(null);
+    }
+  }
+
+  async function handleDownloadCompleteBphsPdf() {
+    if (!kundliReport || !selectedProfile) return;
+    setBusyMessage("Building Complete BPHS Vol. 1 PDF Dossier...");
+    try {
+      const resp = await fetch(
+        `${resolveApiBaseUrl()}/kundli/${kundliReport.id}/pdf?chart_style=${chartStyle}`,
+        { credentials: "include" }
+      );
+      if (!resp.ok) {
+        throw new Error(`PDF download failed (${resp.status})`);
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `AstroAI_BPHS_Kundli_${selectedProfile.profile_name.replace(/\s+/g, "_")}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      downloadKundliPdf(kundliReport, selectedProfile.profile_name);
+    } finally {
+      setBusyMessage(null);
+    }
+  }
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -722,12 +774,18 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                         ["planets", "Planetary Table"],
                         ["dasha", "120-Yr Dasha"],
                         ["yogas", "Yogas & Doshas"],
+                        ["bphs", "BPHS Shlokas & Strengths"],
                       ] as [KundliSubTab, string][]
                     ).map(([key, label]) => (
                       <button
                         key={key}
                         type="button"
-                        onClick={() => setKundliSubTab(key)}
+                        onClick={() => {
+                          setKundliSubTab(key);
+                          if (key === "bphs" && kundliReport) {
+                            void loadBphsDossier(kundliReport.id);
+                          }
+                        }}
                         className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
                           kundliSubTab === key
                             ? "border-gold bg-gold/20 text-goldSoft"
@@ -758,13 +816,11 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      downloadKundliPdf(kundliReport, selectedProfile.profile_name)
-                    }
+                    onClick={() => void handleDownloadCompleteBphsPdf()}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-gold/40 px-4 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
                   >
                     <Download className="h-4 w-4" />
-                    Download Branded PDF
+                    Download Complete BPHS PDF
                   </button>
                   <button
                     type="button"
@@ -1056,6 +1112,137 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   <p className="mt-2 text-xs text-starlight/85">{y.details}</p>
                 </div>
               ))}
+            </div>
+          )}
+
+          {kundliReport && kundliSubTab === "bphs" && (
+            <div className="space-y-6">
+              {kundliReport.raw_astronomical_json.bphs_extended && (
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="glass-card overflow-x-auto rounded-2xl p-5">
+                    <h3 className="mb-3 text-sm font-bold text-goldSoft">
+                      BPHS Ch. 27–28: Shadbala (Rupas) &amp; Ishta/Kashta
+                    </h3>
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-gold/20 text-goldSoft">
+                          <th className="py-2">Planet</th>
+                          <th>Rupas (Req)</th>
+                          <th>Ishta / Kashta</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {Object.values(
+                          kundliReport.raw_astronomical_json.bphs_extended.shadbala
+                        ).map((sb) => (
+                          <tr key={sb.planet}>
+                            <td className="py-2 font-semibold">{sb.planet}</td>
+                            <td>
+                              {sb.total_rupas.toFixed(2)} ({sb.required_rupas.toFixed(1)})
+                            </td>
+                            <td>
+                              {sb.ishta_bala.toFixed(1)} / {sb.kashta_bala.toFixed(1)}
+                            </td>
+                            <td
+                              className={
+                                sb.is_strong
+                                  ? "text-nebulaTeal"
+                                  : "text-amber-300"
+                              }
+                            >
+                              {sb.is_strong ? "Strong" : "Moderate"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="glass-card overflow-x-auto rounded-2xl p-5">
+                    <h3 className="mb-3 text-sm font-bold text-goldSoft">
+                      BPHS Ch. 45: Planetary Avasthas
+                    </h3>
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-gold/20 text-goldSoft">
+                          <th className="py-2">Planet</th>
+                          <th>Baladi</th>
+                          <th>Deeptadi</th>
+                          <th>Sayanadi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {Object.values(
+                          kundliReport.raw_astronomical_json.bphs_extended.avasthas
+                        ).map((av) => (
+                          <tr key={av.planet}>
+                            <td className="py-2 font-semibold">{av.planet}</td>
+                            <td>{av.baladi}</td>
+                            <td>{av.deeptadi}</td>
+                            <td className="text-goldSoft">{av.sayanadi}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {bphsDossier && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-bold text-goldSoft">
+                      Matched BPHS Vol. 1 Shlokas ({bphsDossier.total_rules_matched} Rules)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadCompleteBphsPdf()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-obsidian"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Complete PDF
+                    </button>
+                  </div>
+
+                  {[
+                    ["1. Ascendant & Functional Nature", bphsDossier.lagna_and_functional_nature],
+                    ["2. 12 Bhava Lord Placements (Ch. 24)", bphsDossier.bhava_lord_effects],
+                    ["3. House-by-House Effects (Ch. 12–23)", bphsDossier.house_by_house_effects],
+                    ["4. Active Yogas & Doshas (Ch. 35–42)", bphsDossier.active_yogas_and_doshas],
+                    ["5. Planetary Avasthas (Ch. 45)", bphsDossier.planetary_avasthas],
+                    ["6. Karakamsa & Arudha Padas (Ch. 29–33)", bphsDossier.karakamsa_and_padas],
+                    ["7. Upagrahas (Ch. 25)", bphsDossier.upagraha_effects],
+                    ["8. Strength & Maraka Principles", bphsDossier.strength_and_longevity_principles],
+                  ].map(([title, rules]) =>
+                    (rules as typeof bphsDossier.bhava_lord_effects).length > 0 ? (
+                      <div key={String(title)} className="glass-card space-y-3 rounded-2xl p-5">
+                        <h4 className="text-sm font-bold text-nebulaTeal">
+                          {String(title)}
+                        </h4>
+                        {(rules as typeof bphsDossier.bhava_lord_effects).map((r) => (
+                          <div
+                            key={r.rule_code}
+                            className="rounded-xl border border-white/10 bg-obsidian/60 p-3.5 text-xs"
+                          >
+                            <div className="font-bold text-goldSoft">
+                              {r.match_reason} — BPHS Ch.{r.chapter_number} S.{r.shloka_range} (p.{r.page_number})
+                            </div>
+                            <p className="mt-1.5 whitespace-pre-line text-starlight/90">
+                              {r.shloka_text}
+                            </p>
+                            {r.commentary_notes && (
+                              <p className="mt-1.5 text-[11px] text-mutedSlate">
+                                Notes: {r.commentary_notes}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
