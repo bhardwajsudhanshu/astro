@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     Enum as SAEnum,
@@ -25,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -635,3 +636,160 @@ class Transaction(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="transactions")
+
+
+class BPHSChapter(Base):
+    """Cleaned chapter metadata and full text from Brihat Parashara Hora Shastra (Vol. 1)."""
+
+    __tablename__ = "bphs_chapters"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    chapter_number: Mapped[int] = mapped_column(
+        Integer,
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    start_page: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_page: Mapped[int] = mapped_column(Integer, nullable=False)
+    full_text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    rules: Mapped[list[BPHSRule]] = relationship(
+        back_populates="chapter",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    passages: Mapped[list[BPHSPassage]] = relationship(
+        back_populates="chapter",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class BPHSRule(Base):
+    """Structured deterministic Jyotish rule/shloka extracted from BPHS for zero-LLM-cost lookup."""
+
+    __tablename__ = "bphs_rules"
+    __table_args__ = (
+        Index("ix_bphs_rules_category_chapter", "rule_category", "chapter_number"),
+        Index(
+            "ix_bphs_rules_condition_gin",
+            "condition_json",
+            postgresql_using="gin",
+        ),
+        Index(
+            "ix_bphs_rules_search_gin",
+            "search_vector",
+            postgresql_using="gin",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    rule_code: Mapped[str] = mapped_column(
+        String(128),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    chapter_number: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("bphs_chapters.chapter_number", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    shloka_range: Mapped[str] = mapped_column(String(64), nullable=False)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    rule_category: Mapped[str] = mapped_column(
+        String(64),
+        index=True,
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    condition_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    shloka_text: Mapped[str] = mapped_column(Text, nullable=False)
+    commentary_notes: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default=text("''"),
+    )
+    search_vector: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(title, '') || ' ' || "
+            "coalesce(shloka_text, '') || ' ' || coalesce(commentary_notes, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    chapter: Mapped[BPHSChapter] = relationship(back_populates="rules")
+
+
+class BPHSPassage(Base):
+    """Complete page-level cleaned text chunks from BPHS for full-text citation search."""
+
+    __tablename__ = "bphs_passages"
+    __table_args__ = (
+        Index("ix_bphs_passages_chapter_page", "chapter_number", "page_number"),
+        Index(
+            "ix_bphs_passages_search_gin",
+            "search_vector",
+            postgresql_using="gin",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    chapter_number: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("bphs_chapters.chapter_number", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    heading: Mapped[str] = mapped_column(String(300), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    search_vector: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(heading, '') || ' ' || coalesce(content, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    chapter: Mapped[BPHSChapter] = relationship(back_populates="passages")

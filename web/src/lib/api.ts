@@ -1,6 +1,16 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
+function resolveApiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL;
+  }
+  if (typeof window !== "undefined" && window.location.hostname) {
+    return `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
+  }
+  return API_BASE_URL;
+}
+
 export class ApiError extends Error {
   status: number;
   payload: unknown;
@@ -27,19 +37,20 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  let response = await fetch(`${API_BASE_URL}${path}`, {
+  const baseUrl = resolveApiBaseUrl();
+  let response = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers,
     credentials: "include",
   });
 
   if (response.status === 401 && path !== "/auth/refresh" && path !== "/auth/login") {
-    const refreshResp = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    const refreshResp = await fetch(`${baseUrl}/auth/refresh`, {
       method: "POST",
       credentials: "include",
     });
     if (refreshResp.ok) {
-      response = await fetch(`${API_BASE_URL}${path}`, {
+      response = await fetch(`${baseUrl}${path}`, {
         ...init,
         headers,
         credentials: "include",

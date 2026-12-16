@@ -29,6 +29,9 @@ def test_sqlalchemy_models_register_all_tables() -> None:
         "chat_sessions",
         "chat_messages",
         "transactions",
+        "bphs_chapters",
+        "bphs_rules",
+        "bphs_passages",
     }
     assert expected_tables.issubset(set(Base.metadata.tables.keys()))
 
