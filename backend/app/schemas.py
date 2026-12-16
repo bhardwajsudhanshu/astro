@@ -220,7 +220,11 @@ class HousePlacement(BaseModel):
 class ChartData(BaseModel):
     """Structured divisional or Bhava chart layout."""
 
-    chart_type: Literal["D1", "D9", "BHAVA_CHALIT"]
+    chart_type: Literal[
+        "D1", "D9", "BHAVA_CHALIT", "MOON", "SUN", "KP",
+        "D2", "D3", "D4", "D5", "D7", "D8", "D10", "D12",
+        "D16", "D20", "D24", "D27", "D30", "D40", "D45", "D60",
+    ]
     ascendant_sign_index: int = Field(ge=1, le=12)
     ascendant_sign_name: str
     houses: list[HousePlacement] = Field(min_length=12, max_length=12)
@@ -546,9 +550,9 @@ class DivisionalChartData(BaseModel):
     code: str
     name: str
     significance: str
-    ascendant_sign_number: int = Field(ge=1, le=12)
+    ascendant_sign_index: int = Field(ge=1, le=12)
     ascendant_sign_name: str
-    houses: list[ChartHouse]
+    houses: list[HousePlacement]
 
 
 class KPPlanetPosition(BaseModel):

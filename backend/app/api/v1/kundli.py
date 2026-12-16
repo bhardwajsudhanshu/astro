@@ -92,6 +92,8 @@ async def generate_kundli_report(
         latitude=profile.latitude,
         longitude=profile.longitude,
         timezone_offset=profile.timezone_offset,
+        full_name=profile.profile_name,
+        gender=current_user.gender,
     )
 
     orchestrator = AIOrchestrator()
@@ -246,7 +248,7 @@ async def download_kundli_bphs_pdf(
 
     report, profile = row
     raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
-    if raw_kundli.bphs_extended is None:
+    if raw_kundli.bphs_extended is None or raw_kundli.comprehensive_extras is None:
         raw_kundli = await asyncio.to_thread(
             AstroEngine().calculate_kundli,
             dob=profile.dob,
@@ -254,6 +256,8 @@ async def download_kundli_bphs_pdf(
             latitude=profile.latitude,
             longitude=profile.longitude,
             timezone_offset=profile.timezone_offset,
+            full_name=profile.profile_name,
+            gender=current_user.gender,
         )
 
     dossier = await BPHSMatcherService().match_chart(db=db, raw_kundli=raw_kundli)

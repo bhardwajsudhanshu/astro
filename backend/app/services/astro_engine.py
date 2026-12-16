@@ -10,6 +10,7 @@ from typing import Final
 
 import swisseph as swe
 
+from app.models import GenderType
 from app.schemas import (
     ActiveDashaSnapshot,
     AntardashaPeriod,
@@ -27,6 +28,7 @@ from app.services.bphs_calculations import (
     compute_bphs_extended,
     detect_extended_bphs_yogas,
 )
+from app.services.vedic_advanced_engine import VedicAdvancedEngine
 
 # Module-level lock because pyswisseph maintains global C state for sidereal mode / ephe path.
 _SWE_LOCK = threading.Lock()
@@ -363,6 +365,8 @@ class AstroEngine:
         longitude: float,
         timezone_offset: float,
         reference_date: date | None = None,
+        full_name: str = "Seeker",
+        gender: GenderType = GenderType.MALE,
     ) -> RawKundliData:
         """Compute complete sidereal Kundli, D1, D9, Bhava Chalit, Dashas, and Yogas."""
         local_dt = datetime.combine(dob, tob)
@@ -591,6 +595,22 @@ class AstroEngine:
                 sunrise_jd=sunrise_jd,
                 sunset_jd=sunset_jd,
             )
+            ephe_bit = swe.FLG_SWIEPH if ephemeris_mode == "SWIEPH" else swe.FLG_MOSEPH
+            comprehensive_extras = VedicAdvancedEngine.compute_all(
+                dob=dob,
+                tob=tob,
+                latitude=latitude,
+                longitude=longitude,
+                timezone_offset=timezone_offset,
+                jd_ut=jd_ut,
+                ayanamsa_val=ayanamsa_val,
+                ephe_flag=ephe_bit,
+                ascendant=ascendant,
+                planets=planets,
+                vimshottari=dasha_timeline,
+                full_name=full_name,
+                gender=gender,
+            )
 
         return RawKundliData(
             ayanamsa_type="LAHIRI",
@@ -610,6 +630,7 @@ class AstroEngine:
             vimshottari_dasha=dasha_timeline,
             yogas=yogas,
             bphs_extended=bphs_extended,
+            comprehensive_extras=comprehensive_extras,
         )
 
     @staticmethod
