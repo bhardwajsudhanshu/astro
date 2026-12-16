@@ -453,6 +453,379 @@ class BPHSMatchedDossier(BaseModel):
     total_rules_matched: int = 0
 
 
+# ---------------------------------------------------------------------------
+# Comprehensive 86-Page Vedic / KP / Ashtakvarga / Dasha / Dosha / Remedies
+# ---------------------------------------------------------------------------
+
+
+class PanchangDetails(BaseModel):
+    """Traditional Hindu Panchang values at birth."""
+
+    tithi: str
+    tithi_number: int = Field(ge=1, le=30)
+    paksha: str
+    yog: str
+    nakshatra: str
+    nakshatra_pada: int = Field(ge=1, le=4)
+    karan: str
+    vaara: str
+    hindu_month: str
+    sunrise: str
+    sunset: str
+    ayanamsa_dms: str
+
+
+class AvakahadaDetails(BaseModel):
+    """Avakahada Chakra attributes derived from Moon Rashi & Nakshatra."""
+
+    varna: str
+    vashya: str
+    yoni: str
+    gan: str
+    nadi: str
+    sign: str
+    sign_lord: str
+    nakshatra: str
+    nakshatra_lord: str
+    charan: int = Field(ge=1, le=4)
+    yunja: str
+    tatva: str
+    name_alphabet: str
+    paya: str
+
+
+class GhatChakraDetails(BaseModel):
+    """Ghat (inauspicious/caution) Chakra factors by natal Moon Sign."""
+
+    month: str
+    tithi: str
+    day: str
+    nakshatra: str
+    yog: str
+    karan: str
+    prahar: str
+    same_sex_month: str | None = None
+
+
+class FriendshipMatrices(BaseModel):
+    """Permanent, Temporal, and Five-Fold Composite Friendship matrices."""
+
+    planets: list[str]
+    permanent: dict[str, dict[str, str]]
+    temporal: dict[str, dict[str, str]]
+    composite: dict[str, dict[str, str]]
+
+
+class PlanetFavorabilityCard(BaseModel):
+    """Concise planet favorability card for visual overview."""
+
+    planet: str
+    sign: str
+    nakshatra: str
+    house: int
+    dignity: str
+    status: Literal["Highly Favorable", "Favorable", "Neutral", "Unfavorable"]
+    score: float
+
+
+class HouseCuspSandhiItem(BaseModel):
+    """Bhava Madhya and Bhava Sandhi boundaries for a single house."""
+
+    house: int = Field(ge=1, le=12)
+    madhya_sign: str
+    madhya_deg_dms: str
+    madhya_longitude: float
+    sandhi_sign: str
+    sandhi_deg_dms: str
+    sandhi_longitude: float
+
+
+class DivisionalChartData(BaseModel):
+    """Complete divisional chart (D1..D60) with sign-to-planet mappings."""
+
+    code: str
+    name: str
+    significance: str
+    ascendant_sign_number: int = Field(ge=1, le=12)
+    ascendant_sign_name: str
+    houses: list[ChartHouse]
+
+
+class KPPlanetPosition(BaseModel):
+    """KP System planetary table entry with Star, Sub, and Sub-Sub Lords."""
+
+    body: str
+    is_retrograde: bool = False
+    longitude: float
+    sign: str
+    deg_in_sign_dms: str
+    full_deg_dms: str
+    sign_lord: str
+    house: int = Field(ge=1, le=12)
+    nakshatra: str
+    nakshatra_lord: str
+    charan: int = Field(ge=1, le=4)
+    sub_lord: str
+    sub_sub_lord: str
+
+
+class KPHouseCusp(BaseModel):
+    """KP Placidus house cusp with Sign, Star, Sub, and Sub-Sub Lords."""
+
+    house: int = Field(ge=1, le=12)
+    longitude: float
+    sign: str
+    deg_dms: str
+    sign_lord: str
+    nakshatra: str
+    nakshatra_lord: str
+    sub_lord: str
+    sub_sub_lord: str
+
+
+class KPSystemData(BaseModel):
+    """Krishnamurti Paddhati (KP) planetary, Placidus cusp, and KP chart data."""
+
+    ayanamsa_type: str = "KP (Krishnamurti)"
+    ayanamsa_dms: str
+    planets: list[KPPlanetPosition]
+    house_cusps: list[KPHouseCusp]
+    kp_chart: ChartData
+
+
+class BhinnashtakvargaTable(BaseModel):
+    """8x12 Prastarashtakvarga matrix for a single planet or Ascendant."""
+
+    planet: str
+    significance: str
+    contributors: list[str]
+    rows: dict[str, list[int]]
+    totals_by_sign: list[int]
+    total_bindus: int
+
+
+class AshtakvargaData(BaseModel):
+    """All 8 Bhinnashtakvarga matrices and the Sarvashtakvarga summary."""
+
+    signs: list[str]
+    bhinnashtakvarga: dict[str, BhinnashtakvargaTable]
+    sarvashtakvarga_rows: dict[str, list[int]]
+    sarvashtakvarga_totals: list[int]
+    grand_total: int
+
+
+class DashaSubPeriod(BaseModel):
+    """Generic start/end period entry for Sookshma, Yogini, or Chara Antardasha."""
+
+    lord: str
+    start_date: str
+    end_date: str
+    duration_days: float = 0.0
+
+
+class CurrentUndergoingDasha(BaseModel):
+    """Active Vimshottari Mahadasha, Antardasha, Pratyantardasha, and Sookshma."""
+
+    mahadasha: str
+    mahadasha_start: str
+    mahadasha_end: str
+    antardasha: str
+    antardasha_start: str
+    antardasha_end: str
+    pratyantardasha: str
+    pratyantardasha_start: str
+    pratyantardasha_end: str
+    sookshma_dasha: str
+    sookshma_start: str
+    sookshma_end: str
+    sookshma_periods: list[DashaSubPeriod] = Field(default_factory=list)
+
+
+class YoginiDashaPeriod(BaseModel):
+    """Single Yogini Mahadasha with its 8 Antardashas (36-year repeating cycle)."""
+
+    yogini: str
+    planet_lord: str
+    years: int
+    start_date: str
+    end_date: str
+    is_current: bool = False
+    antardashas: list[DashaSubPeriod] = Field(default_factory=list)
+
+
+class CharaDashaPeriod(BaseModel):
+    """Jaimini Chara Dasha period for a Rashi with its 12 Antardashas."""
+
+    sign: str
+    sign_number: int = Field(ge=1, le=12)
+    years: int
+    start_date: str
+    end_date: str
+    is_current: bool = False
+    antardashas: list[DashaSubPeriod] = Field(default_factory=list)
+
+
+class SadeSatiPhaseEvent(BaseModel):
+    """Single Saturn transit phase transition in Shani Sade Sati."""
+
+    moon_sign: str
+    saturn_sign: str
+    saturn_retrograde: bool
+    phase: Literal["RISING", "PEAK", "SETTING"]
+    phase_type: Literal["RISINGSTART", "RISINGEND", "PEAKSTART", "SETTINGSTART", "SETTINGEND"]
+    date: str
+    summary: str
+
+
+class SadeSatiReport(BaseModel):
+    """Current status and lifetime 100-year Shani Sade Sati & Dhaiya timeline."""
+
+    is_present_now: bool
+    current_phase: str | None = None
+    consideration_date: str
+    natal_moon_sign: str
+    current_saturn_sign: str
+    current_saturn_retrograde: bool
+    dhaiya_status: str
+    events: list[SadeSatiPhaseEvent] = Field(default_factory=list)
+    remedies: list[str] = Field(default_factory=list)
+
+
+class KaalsarpDoshaReport(BaseModel):
+    """Kaalsarp Dosha detection, direction, partial/full classification, and remedies."""
+
+    is_present: bool
+    kaalsarp_name: str | None = None
+    direction: str | None = None
+    intensity: str | None = None
+    rahu_house: int
+    ketu_house: int
+    summary: str
+    impact_analysis: list[str] = Field(default_factory=list)
+    remedies: list[str] = Field(default_factory=list)
+
+
+class ManglikDoshaReport(BaseModel):
+    """Manglik Dosha house/aspect calculation, percentage, cancellations, and remedies."""
+
+    is_manglik: bool
+    severity: Literal["None", "Low", "Effective", "High"]
+    total_percentage: float = Field(ge=0.0, le=100.0)
+    based_on_house: list[str] = Field(default_factory=list)
+    based_on_aspects: list[str] = Field(default_factory=list)
+    cancellations: list[str] = Field(default_factory=list)
+    summary: str
+    remedies: list[str] = Field(default_factory=list)
+
+
+class PitraDoshaReport(BaseModel):
+    """Deterministic Pitra Dosha evaluation from classical planetary afflictions."""
+
+    is_present: bool
+    indicators: list[str] = Field(default_factory=list)
+    summary: str
+    remedies: list[str] = Field(default_factory=list)
+
+
+class GemstoneCard(BaseModel):
+    """Detailed gemstone prescription (Life Stone, Benefic Stone, Lucky Stone)."""
+
+    category: Literal["LIFE STONE", "BENEFIC STONE", "LUCKY STONE"]
+    stone_name: str
+    planet: str
+    house_ruled: str
+    rationale: str
+    substitutes: str
+    finger: str
+    weight_carats: str
+    day: str
+    deity: str
+    metal: str
+    description: str
+    time_to_wear: str
+    mantra: str
+    energizing_rituals: str
+    caution: str
+
+
+class RudrakshaRecommendation(BaseModel):
+    """Rudraksha suggestion based on Lagna/Rashi/Nakshatra."""
+
+    mukhi: int
+    title: str
+    ruling_deity: str
+    ruling_planet: str
+    mantra: str
+    benefits: str
+
+
+class KundliNumerologySummary(BaseModel):
+    """Integrated Vedic/Cheiro Numerology block inside the comprehensive Kundli."""
+
+    radical_number: int
+    destiny_number: int
+    name_number: int
+    radical_ruler: str
+    friendly_numbers: list[int]
+    neutral_numbers: list[int]
+    evil_numbers: list[int]
+    favourable_days: list[str]
+    favourable_stone: str
+    favourable_substone: str
+    favourable_god: str
+    favourable_metal: str
+    favourable_color: str
+    favourable_mantra: str
+    vastu_direction: str
+    personality_summary: str
+    fasting_advice: str
+    gayatri_and_dhyan: str
+    favourable_timing: str
+    vastu_advice: str
+
+
+class VarshaphalYear(BaseModel):
+    """Tajika Varshaphal (Annual Solar Return) summary for 1 year in the 5-year forecast."""
+
+    year_number: int
+    age: int
+    solar_return_date: str
+    varsha_lagna: str
+    muntha_sign: str
+    muntha_house: int
+    year_lord: str
+    key_theme: str
+    prediction: str
+
+
+class ComprehensiveKundliExtras(BaseModel):
+    """Complete deterministic Sanatan-style 86-page Kundli dataset (0 runtime LLM tokens)."""
+
+    panchang: PanchangDetails
+    avakahada: AvakahadaDetails
+    ghat_chakra: GhatChakraDetails
+    friendships: FriendshipMatrices
+    favorability_cards: list[PlanetFavorabilityCard]
+    house_cusps_and_sandhi: list[HouseCuspSandhiItem]
+    midheaven_dms: str
+    moon_chart: ChartData
+    sun_chart: ChartData
+    divisional_charts: list[DivisionalChartData]
+    kp_system: KPSystemData
+    ashtakvarga: AshtakvargaData
+    current_dasha: CurrentUndergoingDasha
+    yogini_dasha: list[YoginiDashaPeriod]
+    chara_dasha: list[CharaDashaPeriod]
+    kaalsarp_dosha: KaalsarpDoshaReport
+    manglik_dosha: ManglikDoshaReport
+    pitra_dosha: PitraDoshaReport
+    sade_sati: SadeSatiReport
+    gemstones: list[GemstoneCard]
+    rudraksha: RudrakshaRecommendation
+    numerology: KundliNumerologySummary
+    varshaphal_5_years: list[VarshaphalYear]
+
+
 class RawKundliData(BaseModel):
     """Complete deterministic output of Swiss Ephemeris Kundli Engine."""
 
@@ -473,6 +846,7 @@ class RawKundliData(BaseModel):
     vimshottari_dasha: DashaTimeline
     yogas: list[YogaDetectionResult]
     bphs_extended: BPHSExtendedData | None = None
+    comprehensive_extras: ComprehensiveKundliExtras | None = None
 
 
 # ---------------------------------------------------------------------------
