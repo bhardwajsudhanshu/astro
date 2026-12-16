@@ -54,13 +54,18 @@ class Settings(BaseSettings):
     # Swiss Ephemeris
     SWISSEPH_EPHE_PATH: str | None = None
 
-    # Google Gemini API (Multimodal Palmistry + Long-Context Kundli + Chat Fallback)
+    # Google Gemini via Vertex AI Service Account JSON (Primary for ALL AI workloads)
+    GEMINI_SERVICE_ACCOUNT_JSON_PATH: str | None = None
+    GEMINI_VERTEX_PROJECT_ID: str | None = None
+    GEMINI_VERTEX_LOCATION: str = "us-central1"
     GEMINI_API_KEY: str = ""
+
     GEMINI_MODEL_KUNDLI: str = "gemini-2.5-pro"
     GEMINI_MODEL_PALMISTRY: str = "gemini-2.5-flash"
-    GEMINI_MODEL_CHAT_FALLBACK: str = "gemini-2.5-flash"
+    GEMINI_MODEL_CHAT: str = "gemini-2.5-flash"
+    GEMINI_MODEL_CHAT_FALLBACK: str = "gemini-2.5-pro"
 
-    # OpenAI GPT API (Fast Interactive Q&A Chat + Secondary Structured Fallback)
+    # Optional OpenAI fallback (unused when left empty)
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL_CHAT: str = "gpt-4o-mini"
     OPENAI_MODEL_STRUCTURED_FALLBACK: str = "gpt-4o"

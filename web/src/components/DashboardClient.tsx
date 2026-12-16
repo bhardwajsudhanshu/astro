@@ -11,6 +11,11 @@ import {
   Plus,
   Coins,
   Trash2,
+  Calendar,
+  Clock,
+  MapPin,
+  User as UserIcon,
+  Compass,
 } from "lucide-react";
 
 import {
@@ -42,13 +47,16 @@ interface DashboardClientProps {
 }
 
 type DashboardTab = "kundli" | "palmistry" | "numerology";
+type KundliSubTab = "overview" | "planets" | "dasha" | "yogas";
 
 export function DashboardClient({ initialUser }: DashboardClientProps) {
   const router = useRouter();
   const [user, setUser] = useState<User>(initialUser);
   const [activeTab, setActiveTab] = useState<DashboardTab>("kundli");
+  const [kundliSubTab, setKundliSubTab] = useState<KundliSubTab>("overview");
 
   const [profiles, setProfiles] = useState<BirthProfile[]>([]);
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [selectedProfileId, setSelectedProfileId] = useState<string>("");
   const [showNewProfile, setShowNewProfile] = useState(false);
 
@@ -68,20 +76,48 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [paywallOpen, setPaywallOpen] = useState(false);
 
-  // New Profile form state
-  const [newName, setNewName] = useState("");
+  // Birth Profile form state
+  const [newName, setNewName] = useState(initialUser.full_name || "");
   const [newDob, setNewDob] = useState("1995-08-15");
   const [newTob, setNewTob] = useState("09:30");
   const [newPlace, setNewPlace] = useState("New Delhi, India");
   const [newLat, setNewLat] = useState("28.6139");
   const [newLon, setNewLon] = useState("77.2090");
   const [newTz, setNewTz] = useState("5.5");
+  const [showManualCoords, setShowManualCoords] = useState(false);
 
   // Streaming AI Chat drawer
   const [chatSession, setChatSession] = useState<ChatSession | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatStreaming, setChatStreaming] = useState(false);
+
+  const generateKundliForProfile = useCallback(
+    async (profileId: string, lang: LanguageCode, force = false) => {
+      setBusyMessage(
+        "Computing Swiss Ephemeris positions & Gemini Jyotish synthesis..."
+      );
+      setErrorBanner(null);
+      try {
+        const report = await apiFetch<KundliReport>("/kundli/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            profile_id: profileId,
+            language: lang,
+            force_regenerate: force,
+          }),
+        });
+        setKundliReport(report);
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error ? err.message : "Kundli generation failed"
+        );
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    []
+  );
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -90,24 +126,36 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
         apiFetch<PalmistryReport[]>("/palmistry"),
       ]);
       setProfiles(profList);
+      setProfilesLoaded(true);
+
       if (profList.length > 0) {
-        setSelectedProfileId((prev) => prev || profList[0].id);
+        const primary = profList.find((p) => p.is_primary) ?? profList[0];
+        setSelectedProfileId(primary.id);
+        setShowNewProfile(false);
+        // Auto-load/generate Kundli for the returning customer immediately
+        void generateKundliForProfile(
+          primary.id,
+          initialUser.preferred_language,
+          false
+        );
       } else {
         setShowNewProfile(true);
       }
+
       setPalmReports(palmList);
       if (palmList.length > 0) {
         setActivePalm(palmList[0]);
       }
     } catch (err) {
+      setProfilesLoaded(true);
       setErrorBanner(
         err instanceof Error ? err.message : "Failed to load dashboard data"
       );
     }
-  }, []);
+  }, [generateKundliForProfile, initialUser.preferred_language]);
 
   useEffect(() => {
-    loadWorkspace();
+    void loadWorkspace();
   }, [loadWorkspace]);
 
   const selectedProfile =
@@ -131,9 +179,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
     router.refresh();
   }
 
-  async function handleCreateProfile(e: FormEvent) {
+  async function handleCreateProfileAndGenerate(e: FormEvent) {
     e.preventDefault();
-    setBusyMessage("Saving birth profile...");
+    setBusyMessage("Saving your birth details...");
     setErrorBanner(null);
     try {
       const created = await apiFetch<BirthProfile>("/profiles", {
@@ -152,11 +200,13 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       setProfiles((prev) => [created, ...prev]);
       setSelectedProfileId(created.id);
       setShowNewProfile(false);
-      setNewName("");
+      setActiveTab("kundli");
+      setKundliSubTab("overview");
+      // Immediately generate their Kundli right after entering birth details!
+      await generateKundliForProfile(created.id, user.preferred_language, false);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Failed to save profile");
-    } finally {
       setBusyMessage(null);
+      setErrorBanner(err instanceof Error ? err.message : "Failed to save profile");
     }
   }
 
@@ -167,34 +217,21 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       await apiFetch(`/profiles/${selectedProfileId}`, { method: "DELETE" });
       const remaining = profiles.filter((p) => p.id !== selectedProfileId);
       setProfiles(remaining);
-      setSelectedProfileId(remaining[0]?.id ?? "");
       setKundliReport(null);
       setNumerologyReport(null);
+      if (remaining.length > 0) {
+        setSelectedProfileId(remaining[0].id);
+        await generateKundliForProfile(
+          remaining[0].id,
+          user.preferred_language,
+          false
+        );
+      } else {
+        setSelectedProfileId("");
+        setShowNewProfile(true);
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Delete failed");
-    } finally {
-      setBusyMessage(null);
-    }
-  }
-
-  async function handleGenerateKundli(force = false) {
-    if (!selectedProfileId) return;
-    setBusyMessage("Computing Swiss Ephemeris & Gemini Jyotish synthesis...");
-    setErrorBanner(null);
-    try {
-      const report = await apiFetch<KundliReport>("/kundli/generate", {
-        method: "POST",
-        body: JSON.stringify({
-          profile_id: selectedProfileId,
-          language: user.preferred_language,
-          force_regenerate: force,
-        }),
-      });
-      setKundliReport(report);
-    } catch (err) {
-      setErrorBanner(
-        err instanceof Error ? err.message : "Kundli generation failed"
-      );
     } finally {
       setBusyMessage(null);
     }
@@ -250,7 +287,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
     e.preventDefault();
     setIsDraggingPalm(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) uploadPalmFile(file);
+    if (file) void uploadPalmFile(file);
   }
 
   async function startChatForReport(
@@ -394,122 +431,251 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      {/* Top Toolbar */}
+      {/* Top Customer Header & Profile Switcher */}
       <div className="glass-card mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={selectedProfileId}
-            onChange={(e) => {
-              setSelectedProfileId(e.target.value);
-              setKundliReport(null);
-              setNumerologyReport(null);
-            }}
-            className="rounded-xl border border-gold/30 bg-obsidian px-3 py-2 text-sm text-goldSoft"
-          >
-            {profiles.length === 0 && <option value="">No profiles yet</option>}
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.profile_name} ({p.dob})
-              </option>
-            ))}
-          </select>
+          <div>
+            <p className="text-[11px] uppercase tracking-wider text-mutedSlate">
+              Namaste, {user.full_name}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <select
+                value={selectedProfileId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedProfileId(id);
+                  setKundliReport(null);
+                  setNumerologyReport(null);
+                  if (id && activeTab === "kundli") {
+                    void generateKundliForProfile(
+                      id,
+                      user.preferred_language,
+                      false
+                    );
+                  }
+                }}
+                className="rounded-xl border border-gold/30 bg-obsidian px-3 py-2 text-sm font-semibold text-goldSoft"
+              >
+                {profiles.length === 0 && (
+                  <option value="">Enter your birth details below</option>
+                )}
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.profile_name} • {p.dob} ({p.place_name})
+                  </option>
+                ))}
+              </select>
 
-          <button
-            type="button"
-            onClick={() => setShowNewProfile((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gold/30 px-3 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Birth Profile
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowNewProfile((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gold/30 px-3 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {showNewProfile ? "Close Form" : "Add Birth Chart"}
+              </button>
 
-          {selectedProfileId && (
-            <button
-              type="button"
-              onClick={handleDeleteSelectedProfile}
-              title="Delete selected profile"
-              className="rounded-xl border border-white/10 p-2 text-mutedSlate hover:border-red-400/50 hover:text-red-300"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          )}
+              {selectedProfileId && (
+                <button
+                  type="button"
+                  onClick={handleDeleteSelectedProfile}
+                  title="Delete selected profile"
+                  className="rounded-xl border border-white/10 p-2 text-mutedSlate hover:border-red-400/50 hover:text-red-300"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={handleLanguageToggle}
-            className="rounded-xl border border-gold/30 bg-obsidian px-3 py-1.5 text-xs font-bold text-goldSoft hover:border-gold"
+            className="rounded-xl border border-gold/30 bg-obsidian px-3 py-2 text-xs font-bold text-goldSoft hover:border-gold"
           >
-            Language: {user.preferred_language === "hi" ? "हिन्दी (HI)" : "English (EN)"}
+            Language:{" "}
+            {user.preferred_language === "hi" ? "हिन्दी (HI)" : "English (EN)"}
           </button>
           <button
             type="button"
             onClick={() => setPaywallOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gold/20 px-3 py-1.5 text-xs font-bold text-goldSoft hover:bg-gold/30"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gold/20 px-3.5 py-2 text-xs font-bold text-goldSoft hover:bg-gold/30"
           >
             <Coins className="h-3.5 w-3.5 text-gold" />
-            Top Up ({user.wallet_credits})
+            {user.wallet_credits} Credits • Top Up
           </button>
         </div>
       </div>
 
+      {/* Prominent Customer Birth-Details Onboarding / Add Chart Form */}
       {showNewProfile && (
-        <form
-          onSubmit={handleCreateProfile}
-          className="glass-card mb-6 grid gap-3 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-6"
-        >
-          <input
-            required
-            placeholder="Full Name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            className="rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
-          />
-          <input
-            type="date"
-            required
-            value={newDob}
-            onChange={(e) => setNewDob(e.target.value)}
-            className="rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
-          />
-          <input
-            type="time"
-            required
-            value={newTob}
-            onChange={(e) => setNewTob(e.target.value)}
-            className="rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
-          />
-          <div className="lg:col-span-2">
-            <CityLocationPicker
-              value={newPlace}
-              onSelect={handleCitySelect}
-              onManualChange={setNewPlace}
-            />
+        <div className="glass-card mb-8 rounded-3xl border border-gold/35 p-6 sm:p-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-nebulaTeal">
+                <Compass className="h-3.5 w-3.5" />
+                Step 1 • Birth Details
+              </span>
+              <h2 className="mt-1 text-2xl font-extrabold text-goldSoft">
+                {profiles.length === 0
+                  ? "Enter Your Birth Details to Reveal Your Kundli"
+                  : "Add a New Birth Chart Profile"}
+              </h2>
+              <p className="mt-1 text-xs text-mutedSlate">
+                Your North &amp; South Indian Kundli, D9 Navamsa, 120-year
+                Vimshottari Dasha, and personalized AI predictions generate
+                automatically as soon as you submit.
+              </p>
+            </div>
           </div>
-          <button
-            type="submit"
-            className="rounded-xl bg-gold px-4 py-2 text-xs font-bold text-obsidian hover:bg-goldSoft"
-          >
-            Save Profile
-          </button>
-        </form>
+
+          <form onSubmit={handleCreateProfileAndGenerate} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
+                  <UserIcon className="h-3.5 w-3.5 text-gold" />
+                  Full Name
+                </label>
+                <input
+                  required
+                  placeholder="e.g., Aarav Sharma"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
+                  <Calendar className="h-3.5 w-3.5 text-gold" />
+                  Date of Birth
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={newDob}
+                  onChange={(e) => setNewDob(e.target.value)}
+                  className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
+                  <Clock className="h-3.5 w-3.5 text-gold" />
+                  Time of Birth
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={newTob}
+                  onChange={(e) => setNewTob(e.target.value)}
+                  className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
+                  <MapPin className="h-3.5 w-3.5 text-gold" />
+                  Birth City
+                </label>
+                <CityLocationPicker
+                  value={newPlace}
+                  onSelect={handleCitySelect}
+                  onManualChange={setNewPlace}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-3 text-xs text-mutedSlate">
+                <span>
+                  Coordinates: {newLat}, {newLon} (UTC
+                  {Number(newTz) >= 0 ? "+" : ""}
+                  {newTz})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowManualCoords((v) => !v)}
+                  className="text-goldSoft hover:underline"
+                >
+                  {showManualCoords ? "Hide manual coords" : "Edit coordinates"}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={Boolean(busyMessage)}
+                className="inline-flex items-center gap-2 rounded-xl bg-gold px-6 py-3 text-sm font-bold text-obsidian transition hover:bg-goldSoft disabled:opacity-60"
+              >
+                <Sparkles className="h-4 w-4" />
+                Reveal My Kundli &amp; AI Predictions
+              </button>
+            </div>
+
+            {showManualCoords && (
+              <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs text-mutedSlate">
+                    Latitude
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    required
+                    value={newLat}
+                    onChange={(e) => setNewLat(e.target.value)}
+                    className="w-full rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-mutedSlate">
+                    Longitude
+                  </label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    required
+                    value={newLon}
+                    onChange={(e) => setNewLon(e.target.value)}
+                    className="w-full rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-mutedSlate">
+                    UTC Offset (hrs)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    required
+                    value={newTz}
+                    onChange={(e) => setNewTz(e.target.value)}
+                    className="w-full rounded-xl border border-gold/25 bg-obsidian px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+          </form>
+        </div>
       )}
 
       {busyMessage && (
-        <div className="mb-4 rounded-xl border border-gold/40 bg-indigoDeep px-4 py-3 text-xs text-goldSoft">
-          {busyMessage}
+        <div className="mb-5 flex items-center gap-3 rounded-2xl border border-gold/40 bg-indigoDeep px-5 py-3.5 text-xs font-medium text-goldSoft">
+          <Sparkles className="h-4 w-4 animate-pulse text-gold" />
+          <span>{busyMessage}</span>
         </div>
       )}
 
       {errorBanner && (
-        <div className="mb-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+        <div className="mb-5 rounded-2xl border border-red-500/40 bg-red-500/10 px-5 py-3.5 text-xs text-red-300">
           {errorBanner}
         </div>
       )}
 
-      {/* Multi-Tab Selector */}
-      <div className="mb-6 flex gap-2 border-b border-white/10 pb-3">
+      {/* Primary Domain Tabs */}
+      <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10 pb-3">
         {(["kundli", "palmistry", "numerology"] as DashboardTab[]).map((tab) => (
           <button
             key={tab}
@@ -529,111 +695,184 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       {/* TAB 1: KUNDLI */}
       {activeTab === "kundli" && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={!selectedProfileId}
-                onClick={() => handleGenerateKundli(false)}
-                className="inline-flex items-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-obsidian hover:bg-goldSoft disabled:opacity-50"
-              >
-                <Sparkles className="h-4 w-4" />
-                {kundliReport ? "Refresh Kundli" : "Generate Full AI Kundli"}
-              </button>
-              {kundliReport && (
-                <button
-                  type="button"
-                  onClick={() => handleGenerateKundli(true)}
-                  className="rounded-xl border border-gold/30 px-4 py-2.5 text-xs font-semibold text-goldSoft hover:border-gold"
-                >
-                  Regenerate in {user.preferred_language.toUpperCase()}
-                </button>
-              )}
-            </div>
-
-            {kundliReport && selectedProfile && (
+          {profilesLoaded && selectedProfileId && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadKundliPdf(kundliReport, selectedProfile.profile_name)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-gold/40 px-4 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
-                >
-                  <Download className="h-4 w-4" />
-                  Download Branded PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    startChatForReport(
-                      "kundli",
-                      kundliReport.id,
-                      `Kundli • ${selectedProfile.profile_name}`
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-cosmicPurple px-4 py-2 text-xs font-semibold text-white"
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  Ask AI Astrologer
-                </button>
-              </div>
-            )}
-          </div>
-
-          {kundliReport && (
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="glass-card rounded-2xl p-6 lg:col-span-5">
-                <div className="mb-4 flex items-center justify-between">
-                  <div className="inline-flex rounded-lg border border-gold/30 p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setChartStyle("north")}
-                      className={`rounded-md px-3 py-1 ${
-                        chartStyle === "north"
-                          ? "bg-gold font-bold text-obsidian"
-                          : "text-mutedSlate"
-                      }`}
-                    >
-                      North
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChartStyle("south")}
-                      className={`rounded-md px-3 py-1 ${
-                        chartStyle === "south"
-                          ? "bg-gold font-bold text-obsidian"
-                          : "text-mutedSlate"
-                      }`}
-                    >
-                      South
-                    </button>
-                  </div>
-                  <select
-                    value={chartLayer}
-                    onChange={(e) =>
-                      setChartLayer(
-                        e.target.value as "D1" | "D9" | "BHAVA_CHALIT"
+                {!kundliReport && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      generateKundliForProfile(
+                        selectedProfileId,
+                        user.preferred_language,
+                        false
                       )
                     }
-                    className="rounded-lg border border-gold/30 bg-obsidian px-3 py-1 text-xs text-goldSoft"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-obsidian hover:bg-goldSoft"
                   >
-                    <option value="D1">D1 Rashi</option>
-                    <option value="D9">D9 Navamsa</option>
-                    <option value="BHAVA_CHALIT">Bhava Chalit</option>
-                  </select>
+                    <Sparkles className="h-4 w-4" />
+                    Generate Full AI Kundli
+                  </button>
+                )}
+                {kundliReport && (
+                  <>
+                    {(
+                      [
+                        ["overview", "Chart & AI Insights"],
+                        ["planets", "Planetary Table"],
+                        ["dasha", "120-Yr Dasha"],
+                        ["yogas", "Yogas & Doshas"],
+                      ] as [KundliSubTab, string][]
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setKundliSubTab(key)}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                          kundliSubTab === key
+                            ? "border-gold bg-gold/20 text-goldSoft"
+                            : "border-white/10 bg-obsidian/50 text-mutedSlate hover:text-starlight"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        generateKundliForProfile(
+                          selectedProfileId,
+                          user.preferred_language,
+                          true
+                        )
+                      }
+                      className="rounded-xl border border-gold/25 px-3.5 py-2 text-xs text-mutedSlate hover:border-gold hover:text-goldSoft"
+                    >
+                      Regenerate ({user.preferred_language.toUpperCase()})
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {kundliReport && selectedProfile && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadKundliPdf(kundliReport, selectedProfile.profile_name)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-gold/40 px-4 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download Branded PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startChatForReport(
+                        "kundli",
+                        kundliReport.id,
+                        `Kundli • ${selectedProfile.profile_name}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-cosmicPurple px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                    Ask AI Astrologer
+                  </button>
                 </div>
-                <KundliChartSvg
-                  chart={
-                    chartLayer === "D9"
-                      ? kundliReport.raw_astronomical_json.d9_chart
-                      : chartLayer === "BHAVA_CHALIT"
-                      ? kundliReport.raw_astronomical_json.bhava_chalit_chart
-                      : kundliReport.raw_astronomical_json.d1_chart
-                  }
-                  planets={kundliReport.raw_astronomical_json.planets}
-                  styleMode={chartStyle}
-                />
+              )}
+            </div>
+          )}
+
+          {kundliReport && kundliSubTab === "overview" && (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-5">
+                <div className="glass-card rounded-2xl p-6">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className="inline-flex rounded-lg border border-gold/30 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setChartStyle("north")}
+                        className={`rounded-md px-3 py-1 ${
+                          chartStyle === "north"
+                            ? "bg-gold font-bold text-obsidian"
+                            : "text-mutedSlate"
+                        }`}
+                      >
+                        North
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChartStyle("south")}
+                        className={`rounded-md px-3 py-1 ${
+                          chartStyle === "south"
+                            ? "bg-gold font-bold text-obsidian"
+                            : "text-mutedSlate"
+                        }`}
+                      >
+                        South
+                      </button>
+                    </div>
+                    <select
+                      value={chartLayer}
+                      onChange={(e) =>
+                        setChartLayer(
+                          e.target.value as "D1" | "D9" | "BHAVA_CHALIT"
+                        )
+                      }
+                      className="rounded-lg border border-gold/30 bg-obsidian px-3 py-1 text-xs text-goldSoft"
+                    >
+                      <option value="D1">D1 Rashi</option>
+                      <option value="D9">D9 Navamsa</option>
+                      <option value="BHAVA_CHALIT">Bhava Chalit</option>
+                    </select>
+                  </div>
+
+                  <KundliChartSvg
+                    chart={
+                      chartLayer === "D9"
+                        ? kundliReport.raw_astronomical_json.d9_chart
+                        : chartLayer === "BHAVA_CHALIT"
+                        ? kundliReport.raw_astronomical_json.bhava_chalit_chart
+                        : kundliReport.raw_astronomical_json.d1_chart
+                    }
+                    planets={kundliReport.raw_astronomical_json.planets}
+                    styleMode={chartStyle}
+                  />
+
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px]">
+                    <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
+                      <div className="text-mutedSlate">Lagna</div>
+                      <div className="mt-0.5 font-bold text-goldSoft">
+                        {kundliReport.raw_astronomical_json.ascendant.sign_name}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
+                      <div className="text-mutedSlate">Nakshatra</div>
+                      <div className="mt-0.5 font-bold text-goldSoft">
+                        {
+                          kundliReport.raw_astronomical_json.vimshottari_dasha
+                            .birth_nakshatra
+                        }
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
+                      <div className="text-mutedSlate">Active Dasha</div>
+                      <div className="mt-0.5 font-bold text-nebulaTeal">
+                        {
+                          kundliReport.raw_astronomical_json.vimshottari_dasha
+                            .current_active.mahadasha
+                        }
+                        /
+                        {
+                          kundliReport.raw_astronomical_json.vimshottari_dasha
+                            .current_active.antardasha
+                        }
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-4 lg:col-span-7">
@@ -665,7 +904,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 ].map(([heading, text]) => (
                   <div key={heading} className="glass-card rounded-2xl p-5">
                     <h3 className="text-sm font-bold text-goldSoft">{heading}</h3>
-                    <p className="mt-2 whitespace-pre-line text-sm text-starlight/90">
+                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-starlight/90">
                       {text}
                     </p>
                   </div>
@@ -696,6 +935,129 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               </div>
             </div>
           )}
+
+          {kundliReport && kundliSubTab === "planets" && (
+            <div className="glass-card overflow-x-auto rounded-2xl p-6">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-gold/20 text-goldSoft">
+                    <th className="py-2.5">Graha</th>
+                    <th>Rashi &amp; Degree</th>
+                    <th>Nakshatra (Pada)</th>
+                    <th>D1 House</th>
+                    <th>Bhava House</th>
+                    <th>D9 Navamsa</th>
+                    <th>Dignity</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {[
+                    kundliReport.raw_astronomical_json.ascendant,
+                    ...Object.values(kundliReport.raw_astronomical_json.planets),
+                  ].map((p) => (
+                    <tr key={p.name}>
+                      <td className="py-2.5 font-semibold">
+                        {p.name} ({p.sanskrit_name})
+                        {p.is_retrograde ? " [R]" : ""}
+                        {p.is_combust ? " [C]" : ""}
+                      </td>
+                      <td>
+                        {p.sign_name} {p.formatted_degree}
+                      </td>
+                      <td>
+                        {p.nakshatra.name} (P{p.nakshatra.pada})
+                      </td>
+                      <td>H{p.whole_sign_house}</td>
+                      <td>H{p.bhava_chalit_house}</td>
+                      <td>
+                        {p.navamsa_sign_name} (H{p.navamsa_house})
+                      </td>
+                      <td className="capitalize text-goldSoft">{p.dignity}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {kundliReport && kundliSubTab === "dasha" && (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {kundliReport.raw_astronomical_json.vimshottari_dasha.mahadashas.map(
+                (m) => {
+                  const isCurrent =
+                    m.planet ===
+                    kundliReport.raw_astronomical_json.vimshottari_dasha
+                      .current_active.mahadasha;
+                  return (
+                    <div
+                      key={`${m.planet}-${m.start_date}`}
+                      className={`glass-card rounded-2xl p-4 ${
+                        isCurrent ? "border-gold" : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-goldSoft">
+                          {m.planet} Mahadasha
+                        </span>
+                        <span className="text-xs text-mutedSlate">
+                          {m.years.toFixed(1)} yrs
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-nebulaTeal">
+                        {m.start_date} → {m.end_date}
+                      </p>
+                      <div className="mt-3 space-y-1 border-t border-white/10 pt-2 text-[11px] text-mutedSlate">
+                        {m.antardashas.map((a) => (
+                          <div
+                            key={`${a.planet}-${a.start_date}`}
+                            className="flex justify-between"
+                          >
+                            <span>
+                              {m.planet}-{a.planet}
+                            </span>
+                            <span>
+                              {a.start_date} → {a.end_date}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          )}
+
+          {kundliReport && kundliSubTab === "yogas" && (
+            <div className="grid gap-4 md:grid-cols-2">
+              {kundliReport.raw_astronomical_json.yogas.map((y) => (
+                <div
+                  key={y.code}
+                  className={`glass-card rounded-2xl p-5 ${
+                    y.is_present ? "border-gold/50" : "opacity-65"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-goldSoft">
+                      {y.name} ({y.sanskrit_name})
+                    </h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+                        y.is_present
+                          ? y.category === "auspicious"
+                            ? "bg-nebulaTeal/20 text-nebulaTeal"
+                            : "bg-amber-500/20 text-amber-300"
+                          : "bg-white/10 text-mutedSlate"
+                      }`}
+                    >
+                      {y.is_present ? y.severity : "Not Present"}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs text-starlight/85">{y.details}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -715,10 +1077,10 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
           >
             <UploadCloud className="h-10 w-10 text-gold" />
             <h2 className="mt-3 text-lg font-bold text-goldSoft">
-              Drag & Drop Your Palm Photograph
+              Drag &amp; Drop Your Palm Photograph
             </h2>
             <p className="mt-1 max-w-md text-xs text-mutedSlate">
-              Gemini Vision checks lighting & clarity before analyzing Heart,
+              Gemini Vision checks lighting &amp; clarity before analyzing Heart,
               Head, Life, Fate lines and all 8 Palmar Mounts.
             </p>
 
@@ -740,7 +1102,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) uploadPalmFile(file);
+                    if (file) void uploadPalmFile(file);
                   }}
                 />
               </label>
@@ -879,7 +1241,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               className="inline-flex items-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-obsidian hover:bg-goldSoft disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
-              Generate Lo Shu & AI Numerology
+              Generate Lo Shu &amp; AI Numerology
             </button>
 
             {numerologyReport && (
@@ -944,7 +1306,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
 
               <div className="glass-card space-y-4 rounded-2xl p-6 lg:col-span-7">
                 <h3 className="text-base font-bold text-goldSoft">
-                  Core Numbers & Personal Year{" "}
+                  Core Numbers &amp; Personal Year{" "}
                   {numerologyReport.raw_numbers_json.personal_year}
                 </h3>
                 <p className="text-sm text-starlight/90">

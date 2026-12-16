@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, time
+from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
 
+from app.core.config import Settings
 from app.main import app
 from app.models import Base, GenderType
+from app.services.ai_orchestrator import build_gemini_client
 from app.services.astro_engine import AstroEngine
 from app.services.numerology_engine import NumerologyEngine
 
@@ -126,3 +132,39 @@ async def test_fastapi_public_endpoints_and_health() -> None:
         packs_resp = await client.get("/api/v1/payments/packs")
         assert packs_resp.status_code == 200
         assert len(packs_resp.json()) == 3
+
+
+def test_gemini_client_initializes_from_service_account_json(tmp_path: Path) -> None:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem_key = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+
+    sa_file = tmp_path / "sa.json"
+    sa_file.write_text(
+        json.dumps(
+            {
+                "type": "service_account",
+                "project_id": "kaggle-submission2-509111",
+                "private_key_id": "test-key-id",
+                "private_key": pem_key,
+                "client_email": "astroai@kaggle-submission2-509111.iam.gserviceaccount.com",
+                "client_id": "1234567890",
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = Settings(
+        GEMINI_SERVICE_ACCOUNT_JSON_PATH=str(sa_file),
+        GEMINI_VERTEX_LOCATION="us-central1",
+        GEMINI_API_KEY="",
+        OPENAI_API_KEY="",
+    )
+    client = build_gemini_client(cfg)
+    assert client is not None
+    assert client.vertexai is True

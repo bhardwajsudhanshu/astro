@@ -256,8 +256,8 @@ async def stream_chat_message(
     async def event_generator() -> AsyncGenerator[str, None]:
         started = time.perf_counter()
         chunks: list[str] = []
-        used_provider = "openai"
-        used_model = settings.OPENAI_MODEL_CHAT
+        used_provider = "gemini"
+        used_model = settings.GEMINI_MODEL_CHAT
 
         try:
             async for event in orchestrator.stream_followup_chat(

@@ -1,22 +1,23 @@
-"""Resilient Dual-AI Orchestrator routing between Google Gemini and OpenAI GPT."""
+"""Resilient Gemini AI Orchestrator supporting Vertex AI Service Account JSON auth."""
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
+import os
 import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, TypeVar
 
 from google import genai
 from google.genai import types as genai_types
-from openai import AsyncOpenAI
+from google.oauth2 import service_account
 from pydantic import BaseModel
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.models import DominantHand, LanguageCode
 from app.schemas import (
     KundliAIInterpretation,
@@ -30,9 +31,11 @@ logger = logging.getLogger(__name__)
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
+VERTEX_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+
 
 class AIOrchestrationError(Exception):
-    """Raised when both primary and fallback AI providers fail."""
+    """Raised when Gemini orchestration fails across primary and fallback models."""
 
 
 @dataclass(frozen=True)
@@ -68,28 +71,55 @@ def _language_instruction(language: LanguageCode) -> str:
     )
 
 
+def build_gemini_client(settings: Settings | None = None) -> genai.Client | None:
+    """Initialize Gemini client from GCP Service Account JSON (Vertex AI) or API key."""
+    cfg = settings or get_settings()
+
+    candidate_paths: list[Path] = []
+    if cfg.GEMINI_SERVICE_ACCOUNT_JSON_PATH:
+        candidate_paths.append(Path(cfg.GEMINI_SERVICE_ACCOUNT_JSON_PATH))
+    env_gac = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    if env_gac:
+        candidate_paths.append(Path(env_gac))
+    # Convenience default path inside backend/secrets/
+    backend_root = Path(__file__).resolve().parents[2]
+    candidate_paths.append(backend_root / "secrets" / "gemini-service-account.json")
+
+    for raw_path in candidate_paths:
+        resolved = raw_path if raw_path.is_absolute() else (backend_root / raw_path)
+        if resolved.is_file():
+            creds = service_account.Credentials.from_service_account_file(
+                str(resolved),
+                scopes=list(VERTEX_SCOPES),
+            )
+            project_id = cfg.GEMINI_VERTEX_PROJECT_ID or creds.project_id
+            if not project_id:
+                raise AIOrchestrationError(
+                    f"Service account JSON {resolved} is missing 'project_id'."
+                )
+            return genai.Client(
+                vertexai=True,
+                credentials=creds,
+                project=project_id,
+                location=cfg.GEMINI_VERTEX_LOCATION,
+            )
+
+    if cfg.GEMINI_API_KEY:
+        return genai.Client(api_key=cfg.GEMINI_API_KEY)
+
+    return None
+
+
 class AIOrchestrator:
-    """Dual-AI Router: Gemini for Multimodal/Long-Context JSON; GPT for Fast Chat (+fallback)."""
+    """Gemini-powered AI Router (Vertex AI Service Account JSON) with model-level failover."""
 
     def __init__(self) -> None:
         settings = get_settings()
         self._settings = settings
-        self._gemini_client = (
-            genai.Client(api_key=settings.GEMINI_API_KEY)
-            if settings.GEMINI_API_KEY
-            else None
-        )
-        self._openai_client = (
-            AsyncOpenAI(
-                api_key=settings.OPENAI_API_KEY,
-                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-            )
-            if settings.OPENAI_API_KEY
-            else None
-        )
+        self._gemini_client = build_gemini_client(settings)
 
     # -----------------------------------------------------------------------
-    # 1. Long-Context Full Kundli Generation (Gemini Primary -> GPT Fallback)
+    # 1. Long-Context Full Kundli Generation (Gemini Pro -> Gemini Flash)
     # -----------------------------------------------------------------------
 
     async def interpret_kundli(
@@ -120,16 +150,16 @@ class AIOrchestrator:
             f"{json.dumps(compact_chart_payload, ensure_ascii=False)}"
         )
 
-        return await self._run_structured_gemini_with_openai_fallback(
-            gemini_model=self._settings.GEMINI_MODEL_KUNDLI,
-            openai_model=self._settings.OPENAI_MODEL_STRUCTURED_FALLBACK,
+        return await self._run_structured_gemini_with_fallback(
+            primary_model=self._settings.GEMINI_MODEL_KUNDLI,
+            fallback_model=self._settings.GEMINI_MODEL_CHAT,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             schema_cls=KundliAIInterpretation,
         )
 
     # -----------------------------------------------------------------------
-    # 2. Multimodal Palmistry Vision (Gemini Vision Primary -> GPT-4o Fallback)
+    # 2. Multimodal Palmistry Vision (Gemini Flash -> Gemini Pro)
     # -----------------------------------------------------------------------
 
     async def analyze_palmistry(
@@ -140,6 +170,12 @@ class AIOrchestrator:
         language: LanguageCode,
     ) -> StructuredAIResult:
         """Run Gemini Vision palm quality gate + comprehensive Samudrika Shastra analysis."""
+        if self._gemini_client is None:
+            raise AIOrchestrationError(
+                "Gemini Service Account JSON is not configured. Place your JSON file at "
+                "backend/secrets/gemini-service-account.json or set GEMINI_SERVICE_ACCOUNT_JSON_PATH."
+            )
+
         system_prompt = (
             "You are a master Samudrika Shastra and Western Chirognomy palmist.\n"
             "STEP 1 (MANDATORY QUALITY GATE): Inspect the uploaded image first.\n"
@@ -162,11 +198,17 @@ class AIOrchestrator:
         )
 
         start = time.perf_counter()
-        if self._gemini_client is not None:
+        models_to_try = [
+            self._settings.GEMINI_MODEL_PALMISTRY,
+            self._settings.GEMINI_MODEL_KUNDLI,
+        ]
+        last_exc: Exception | None = None
+
+        for model_name in models_to_try:
             try:
                 response = await asyncio.wait_for(
                     self._gemini_client.aio.models.generate_content(
-                        model=self._settings.GEMINI_MODEL_PALMISTRY,
+                        model=model_name,
                         contents=[
                             genai_types.Part.from_bytes(
                                 data=image_bytes,
@@ -190,58 +232,19 @@ class AIOrchestrator:
                 return StructuredAIResult(
                     data=parsed,
                     provider="gemini",
-                    model=self._settings.GEMINI_MODEL_PALMISTRY,
+                    model=model_name,
                     latency_ms=latency_ms,
                 )
             except Exception as exc:
-                logger.warning(
-                    "Gemini Vision palmistry failed (%s); attempting OpenAI fallback.",
-                    exc,
-                )
+                last_exc = exc
+                logger.warning("Gemini Vision (%s) failed: %s", model_name, exc)
 
-        if self._openai_client is not None:
-            try:
-                b64_img = base64.b64encode(image_bytes).decode("ascii")
-                completion = await self._openai_client.beta.chat.completions.parse(
-                    model=self._settings.OPENAI_MODEL_STRUCTURED_FALLBACK,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": user_prompt},
-                                {
-                                    "type": "image_url",
-                                    "image_url": {
-                                        "url": f"data:{mime_type};base64,{b64_img}"
-                                    },
-                                },
-                            ],
-                        },
-                    ],
-                    response_format=PalmistryAIReading,
-                    temperature=0.3,
-                )
-                parsed_obj = completion.choices[0].message.parsed
-                if parsed_obj is None:
-                    raise ValueError("OpenAI returned empty parsed palmistry output.")
-                latency_ms = int((time.perf_counter() - start) * 1000)
-                return StructuredAIResult(
-                    data=parsed_obj,
-                    provider="openai",
-                    model=self._settings.OPENAI_MODEL_STRUCTURED_FALLBACK,
-                    latency_ms=latency_ms,
-                )
-            except Exception as exc:
-                logger.error("OpenAI Vision palmistry fallback failed: %s", exc)
-                raise AIOrchestrationError(
-                    "Both Gemini and OpenAI failed to analyze the palm image."
-                ) from exc
-
-        raise AIOrchestrationError("No AI provider API keys configured for palmistry.")
+        raise AIOrchestrationError(
+            f"Gemini Vision palmistry failed across models: {last_exc}"
+        ) from last_exc
 
     # -----------------------------------------------------------------------
-    # 3. Numerology Interpretation (Gemini Primary -> GPT Fallback)
+    # 3. Numerology Interpretation (Gemini Pro -> Gemini Flash)
     # -----------------------------------------------------------------------
 
     async def interpret_numerology(
@@ -262,16 +265,16 @@ class AIOrchestrator:
             "Deterministic Numerology JSON:\n"
             f"{raw_numbers.model_dump_json()}"
         )
-        return await self._run_structured_gemini_with_openai_fallback(
-            gemini_model=self._settings.GEMINI_MODEL_KUNDLI,
-            openai_model=self._settings.OPENAI_MODEL_STRUCTURED_FALLBACK,
+        return await self._run_structured_gemini_with_fallback(
+            primary_model=self._settings.GEMINI_MODEL_KUNDLI,
+            fallback_model=self._settings.GEMINI_MODEL_CHAT,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             schema_cls=NumerologyAIReading,
         )
 
     # -----------------------------------------------------------------------
-    # 4. Interactive Follow-Up Q&A Chat (OpenAI GPT Primary -> Gemini Fallback)
+    # 4. Interactive Follow-Up Q&A Chat (Gemini Flash -> Gemini Pro fallback)
     # -----------------------------------------------------------------------
 
     async def stream_followup_chat(
@@ -281,7 +284,12 @@ class AIOrchestrator:
         user_message: str,
         language: LanguageCode,
     ) -> AsyncGenerator[StreamTokenEvent, None]:
-        """Stream follow-up astrology answers via OpenAI GPT with automatic Gemini fallback."""
+        """Stream follow-up astrology answers via Gemini with automatic model failover."""
+        if self._gemini_client is None:
+            raise AIOrchestrationError(
+                "Gemini Service Account JSON is not configured for chat."
+            )
+
         system_prompt = (
             "You are AstroAI's senior Vedic Jyotish, Palmistry, and Numerology guide.\n"
             "Answer the user's question concisely, compassionately, and concretely by grounding "
@@ -293,51 +301,25 @@ class AIOrchestrator:
             f"{json.dumps(context_summary, ensure_ascii=False)}"
         )
 
-        # Primary: OpenAI GPT Streaming
-        if self._openai_client is not None:
-            try:
-                messages: list[dict[str, str]] = [
-                    {"role": "system", "content": system_prompt},
-                    *history[-12:],
-                    {"role": "user", "content": user_message},
-                ]
-                stream = await self._openai_client.chat.completions.create(
-                    model=self._settings.OPENAI_MODEL_CHAT,
-                    messages=messages,  # type: ignore[arg-type]
-                    stream=True,
-                    temperature=0.5,
-                    max_tokens=1100,
-                )
-                emitted_any = False
-                async for chunk in stream:
-                    delta = chunk.choices[0].delta.content if chunk.choices else None
-                    if delta:
-                        emitted_any = True
-                        yield StreamTokenEvent(
-                            token=delta,
-                            provider="openai",
-                            model=self._settings.OPENAI_MODEL_CHAT,
-                        )
-                if emitted_any:
-                    return
-            except Exception as exc:
-                logger.warning(
-                    "OpenAI chat stream failed (%s); failing over to Gemini.", exc
-                )
+        conversation_text = "\n".join(
+            f"{msg['role'].upper()}: {msg['content']}"
+            for msg in history[-12:]
+        )
+        prompt = (
+            f"Recent Conversation:\n{conversation_text}\n\n"
+            f"USER: {user_message}\nASSISTANT:"
+        )
 
-        # Fallback: Gemini Streaming
-        if self._gemini_client is not None:
+        models_to_try = [
+            self._settings.GEMINI_MODEL_CHAT,
+            self._settings.GEMINI_MODEL_CHAT_FALLBACK,
+        ]
+        last_exc: Exception | None = None
+
+        for model_name in models_to_try:
             try:
-                conversation_text = "\n".join(
-                    f"{msg['role'].upper()}: {msg['content']}"
-                    for msg in history[-12:]
-                )
-                prompt = (
-                    f"Recent Conversation:\n{conversation_text}\n\n"
-                    f"USER: {user_message}\nASSISTANT:"
-                )
                 stream_resp = await self._gemini_client.aio.models.generate_content_stream(
-                    model=self._settings.GEMINI_MODEL_CHAT_FALLBACK,
+                    model=model_name,
                     contents=prompt,
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_prompt,
@@ -345,25 +327,25 @@ class AIOrchestrator:
                         max_output_tokens=1100,
                     ),
                 )
-                emitted_gemini = False
+                emitted = False
                 async for chunk in stream_resp:
                     text_part = getattr(chunk, "text", None)
                     if text_part:
-                        emitted_gemini = True
+                        emitted = True
                         yield StreamTokenEvent(
                             token=text_part,
                             provider="gemini",
-                            model=self._settings.GEMINI_MODEL_CHAT_FALLBACK,
+                            model=model_name,
                         )
-                if emitted_gemini:
+                if emitted:
                     return
             except Exception as exc:
-                logger.error("Gemini fallback chat stream failed: %s", exc)
-                raise AIOrchestrationError(
-                    "Both OpenAI and Gemini chat providers failed."
-                ) from exc
+                last_exc = exc
+                logger.warning("Gemini chat stream (%s) failed: %s", model_name, exc)
 
-        raise AIOrchestrationError("No AI provider API keys configured for chat.")
+        raise AIOrchestrationError(
+            f"Gemini chat streaming failed across models: {last_exc}"
+        ) from last_exc
 
     # -----------------------------------------------------------------------
     # Context Compression & Structured Output Helpers
@@ -462,21 +444,28 @@ class AIOrchestrator:
             summary["numerology_summary"] = numerology_ai.get("core_number_synthesis")
         return summary
 
-    async def _run_structured_gemini_with_openai_fallback(
+    async def _run_structured_gemini_with_fallback(
         self,
-        gemini_model: str,
-        openai_model: str,
+        primary_model: str,
+        fallback_model: str,
         system_prompt: str,
         user_prompt: str,
         schema_cls: type[SchemaT],
     ) -> StructuredAIResult:
-        start = time.perf_counter()
+        if self._gemini_client is None:
+            raise AIOrchestrationError(
+                "Gemini Service Account JSON is not configured. Place your JSON file at "
+                "backend/secrets/gemini-service-account.json or set GEMINI_SERVICE_ACCOUNT_JSON_PATH."
+            )
 
-        if self._gemini_client is not None:
+        start = time.perf_counter()
+        last_exc: Exception | None = None
+
+        for model_name in (primary_model, fallback_model):
             try:
                 response = await asyncio.wait_for(
                     self._gemini_client.aio.models.generate_content(
-                        model=gemini_model,
+                        model=model_name,
                         contents=user_prompt,
                         config=genai_types.GenerateContentConfig(
                             system_instruction=system_prompt,
@@ -494,43 +483,16 @@ class AIOrchestrator:
                 return StructuredAIResult(
                     data=parsed,
                     provider="gemini",
-                    model=gemini_model,
+                    model=model_name,
                     latency_ms=latency_ms,
                 )
             except Exception as exc:
-                logger.warning(
-                    "Gemini structured generation failed (%s); falling back to OpenAI.",
-                    exc,
-                )
+                last_exc = exc
+                logger.warning("Gemini structured (%s) failed: %s", model_name, exc)
 
-        if self._openai_client is not None:
-            try:
-                completion = await self._openai_client.beta.chat.completions.parse(
-                    model=openai_model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    response_format=schema_cls,
-                    temperature=0.35,
-                )
-                parsed_obj = completion.choices[0].message.parsed
-                if parsed_obj is None:
-                    raise ValueError("OpenAI returned empty structured output.")
-                latency_ms = int((time.perf_counter() - start) * 1000)
-                return StructuredAIResult(
-                    data=parsed_obj,
-                    provider="openai",
-                    model=openai_model,
-                    latency_ms=latency_ms,
-                )
-            except Exception as exc:
-                logger.error("OpenAI structured fallback failed: %s", exc)
-                raise AIOrchestrationError(
-                    "Both Gemini and OpenAI failed to generate structured output."
-                ) from exc
-
-        raise AIOrchestrationError("No AI provider API keys configured.")
+        raise AIOrchestrationError(
+            f"Gemini structured generation failed: {last_exc}"
+        ) from last_exc
 
     @staticmethod
     def _parse_structured_response(raw_text: str, schema_cls: type[SchemaT]) -> SchemaT:
