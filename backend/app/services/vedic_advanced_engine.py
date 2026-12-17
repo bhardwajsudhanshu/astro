@@ -635,7 +635,7 @@ def _build_chart_from_signs(
     for h in range(1, 13):
         sign_num = ((asc_sign - 1 + (h - 1)) % 12) + 1
         occupants = [
-            f"{PLANET_CODES.get(p, p[:2])}{'(R)' if planet_retro.get(p) else ''}"
+            p
             for p, s in planet_signs.items()
             if s == sign_num
         ]

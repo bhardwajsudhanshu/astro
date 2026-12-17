@@ -28,6 +28,7 @@ import {
 } from "@/components/ComprehensiveKundliTabs";
 import { DirectResultsPanel } from "@/components/DirectResultsPanel";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
+import { useLanguage } from "@/components/LanguageProvider";
 import { RazorpayCheckoutModal } from "@/components/RazorpayCheckoutModal";
 import {
   API_BASE_URL,
@@ -35,6 +36,13 @@ import {
   ApiError,
   resolveApiBaseUrl,
 } from "@/lib/api";
+import {
+  getUiText,
+  tNakshatra,
+  tPlanet,
+  tSign,
+  tVedic,
+} from "@/lib/i18n";
 import {
   downloadKundliPdf,
   downloadNumerologyPdf,
@@ -72,6 +80,10 @@ type KundliSubTab =
 
 export function DashboardClient({ initialUser }: DashboardClientProps) {
   const router = useRouter();
+  const { lang: activeLang, setLanguage } = useLanguage();
+  const isHi = activeLang === "hi";
+  const ui = getUiText(activeLang);
+
   const [user, setUser] = useState<User>(initialUser);
   const [activeTab, setActiveTab] = useState<DashboardTab>("kundli");
   const [kundliSubTab, setKundliSubTab] = useState<KundliSubTab>("overview");
@@ -114,10 +126,14 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   const [chatInput, setChatInput] = useState("");
   const [chatStreaming, setChatStreaming] = useState(false);
 
+  const [bphsDossierLang, setBphsDossierLang] = useState<LanguageCode | null>(null);
+
   const generateKundliForProfile = useCallback(
     async (profileId: string, lang: LanguageCode, force = false) => {
       setBusyMessage(
-        "Computing Swiss Ephemeris positions & BPHS Kundli synthesis..."
+        lang === "hi"
+          ? "स्विस एफेमेरिस गणना एवं वैदिक कुण्डली विश्लेषण तैयार हो रहा है..."
+          : "Computing Swiss Ephemeris positions & BPHS Kundli synthesis..."
       );
       setErrorBanner(null);
       try {
@@ -131,6 +147,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
         });
         setKundliReport(report);
         setBphsDossier(null);
+        setBphsDossierLang(null);
       } catch (err) {
         setErrorBanner(
           err instanceof Error ? err.message : "Kundli generation failed"
@@ -142,29 +159,41 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
     []
   );
 
-  async function loadBphsDossier(reportId: string) {
-    if (bphsDossier) return;
-    setBusyMessage("Fetching BPHS Vol. 1 rules from PostgreSQL...");
-    try {
-      const dossier = await apiFetch<BPHSMatchedDossier>(
-        `/kundli/${reportId}/bphs-dossier`
+  const loadBphsDossier = useCallback(
+    async (reportId: string, targetLang: LanguageCode = activeLang) => {
+      if (bphsDossier && bphsDossierLang === targetLang) return;
+      setBusyMessage(
+        targetLang === "hi"
+          ? "बृहत् पाराशर होरा शास्त्र नियम लोड हो रहे हैं..."
+          : "Fetching BPHS Vol. 1 rules from PostgreSQL..."
       );
-      setBphsDossier(dossier);
-    } catch (err) {
-      setErrorBanner(
-        err instanceof Error ? err.message : "Could not load BPHS dossier"
-      );
-    } finally {
-      setBusyMessage(null);
-    }
-  }
+      try {
+        const dossier = await apiFetch<BPHSMatchedDossier>(
+          `/kundli/${reportId}/bphs-dossier?language=${targetLang}`
+        );
+        setBphsDossier(dossier);
+        setBphsDossierLang(targetLang);
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error ? err.message : "Could not load BPHS dossier"
+        );
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [activeLang, bphsDossier, bphsDossierLang]
+  );
 
   async function handleDownloadCompleteBphsPdf() {
     if (!kundliReport || !selectedProfile) return;
-    setBusyMessage("Building Complete BPHS Vol. 1 PDF Dossier...");
+    setBusyMessage(
+      isHi
+        ? "संपूर्ण हिंदी वैदिक कुण्डली PDF तैयार हो रही है..."
+        : "Building Complete BPHS Vol. 1 PDF Dossier..."
+    );
     try {
       const resp = await fetch(
-        `${resolveApiBaseUrl()}/kundli/${kundliReport.id}/pdf?chart_style=${chartStyle}`,
+        `${resolveApiBaseUrl()}/kundli/${kundliReport.id}/pdf?chart_style=${chartStyle}&language=${activeLang}`,
         { credentials: "include" }
       );
       if (!resp.ok) {
@@ -174,7 +203,8 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `AstroAI_BPHS_Kundli_${selectedProfile.profile_name.replace(/\s+/g, "_")}.pdf`;
+      const suffix = activeLang === "hi" ? "_HI" : "";
+      anchor.download = `AstroAI_BPHS_Kundli_${selectedProfile.profile_name.replace(/\s+/g, "_")}${suffix}.pdf`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -225,6 +255,42 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
     void loadWorkspace();
   }, [loadWorkspace]);
 
+  useEffect(() => {
+    if (
+      selectedProfileId &&
+      activeTab === "kundli" &&
+      kundliReport &&
+      kundliReport.language !== activeLang &&
+      !busyMessage
+    ) {
+      void generateKundliForProfile(selectedProfileId, activeLang, false);
+    }
+  }, [
+    activeLang,
+    selectedProfileId,
+    activeTab,
+    kundliReport,
+    busyMessage,
+    generateKundliForProfile,
+  ]);
+
+  useEffect(() => {
+    if (
+      kundliReport &&
+      kundliReport.language === activeLang &&
+      (kundliSubTab === "bphs" || kundliSubTab === "direct_results") &&
+      bphsDossierLang !== activeLang
+    ) {
+      void loadBphsDossier(kundliReport.id, activeLang);
+    }
+  }, [
+    activeLang,
+    kundliReport,
+    kundliSubTab,
+    bphsDossierLang,
+    loadBphsDossier,
+  ]);
+
   const selectedProfile =
     profiles.find((p) => p.id === selectedProfileId) ?? null;
 
@@ -236,19 +302,17 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   }
 
   async function handleLanguageToggle() {
-    const nextLang: LanguageCode =
-      user.preferred_language === "en" ? "hi" : "en";
-    const updated = await apiFetch<User>("/auth/me", {
-      method: "PATCH",
-      body: JSON.stringify({ preferred_language: nextLang }),
-    });
-    setUser(updated);
+    const nextLang: LanguageCode = activeLang === "en" ? "hi" : "en";
+    await setLanguage(nextLang);
+    setUser((prev) => ({ ...prev, preferred_language: nextLang }));
     router.refresh();
   }
 
   async function handleCreateProfileAndGenerate(e: FormEvent) {
     e.preventDefault();
-    setBusyMessage("Saving your birth details...");
+    setBusyMessage(
+      isHi ? "जन्म विवरण सहेजा जा रहा है..." : "Saving your birth details..."
+    );
     setErrorBanner(null);
     try {
       const created = await apiFetch<BirthProfile>("/profiles", {
@@ -270,7 +334,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       setActiveTab("kundli");
       setKundliSubTab("overview");
       // Immediately generate their Kundli right after entering birth details!
-      await generateKundliForProfile(created.id, user.preferred_language, false);
+      await generateKundliForProfile(created.id, activeLang, false);
     } catch (err) {
       setBusyMessage(null);
       setErrorBanner(err instanceof Error ? err.message : "Failed to save profile");
@@ -288,11 +352,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       setNumerologyReport(null);
       if (remaining.length > 0) {
         setSelectedProfileId(remaining[0].id);
-        await generateKundliForProfile(
-          remaining[0].id,
-          user.preferred_language,
-          false
-        );
+        await generateKundliForProfile(remaining[0].id, activeLang, false);
       } else {
         setSelectedProfileId("");
         setShowNewProfile(true);
@@ -314,7 +374,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
         body: JSON.stringify({
           profile_id: selectedProfileId,
           gender: user.gender ?? "male",
-          language: user.preferred_language,
+          language: activeLang,
           force_regenerate: force,
         }),
       });
@@ -335,7 +395,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       const form = new FormData();
       form.append("image", file);
       form.append("dominant_hand", dominantHand);
-      form.append("language", user.preferred_language);
+      form.append("language", activeLang);
 
       const report = await apiFetch<PalmistryReport>("/palmistry/analyze", {
         method: "POST",
@@ -372,7 +432,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
           palmistry_report_id: reportType === "palmistry" ? reportId : undefined,
           numerology_report_id: reportType === "numerology" ? reportId : undefined,
           title,
-          language: user.preferred_language,
+          language: activeLang,
         }),
       });
       setChatSession(session);
@@ -503,7 +563,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <p className="text-[11px] uppercase tracking-wider text-mutedSlate">
-              Namaste, {user.full_name}
+              {ui.dashboard.namaste}, {user.full_name}
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <select
@@ -514,17 +574,17 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   setKundliReport(null);
                   setNumerologyReport(null);
                   if (id && activeTab === "kundli") {
-                    void generateKundliForProfile(
-                      id,
-                      user.preferred_language,
-                      false
-                    );
+                    void generateKundliForProfile(id, activeLang, false);
                   }
                 }}
                 className="rounded-xl border border-gold/30 bg-obsidian px-3 py-2 text-sm font-semibold text-goldSoft"
               >
                 {profiles.length === 0 && (
-                  <option value="">Enter your birth details below</option>
+                  <option value="">
+                    {isHi
+                      ? "नीचे अपना जन्म विवरण दर्ज करें"
+                      : "Enter your birth details below"}
+                  </option>
                 )}
                 {profiles.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -539,7 +599,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-gold/30 px-3 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
               >
                 <Plus className="h-3.5 w-3.5" />
-                {showNewProfile ? "Close Form" : "Add Birth Chart"}
+                {showNewProfile ? ui.dashboard.closeForm : ui.dashboard.addChart}
               </button>
 
               {selectedProfileId && (
@@ -562,8 +622,8 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
             onClick={handleLanguageToggle}
             className="rounded-xl border border-gold/30 bg-obsidian px-3 py-2 text-xs font-bold text-goldSoft hover:border-gold"
           >
-            Language:{" "}
-            {user.preferred_language === "hi" ? "हिन्दी (HI)" : "English (EN)"}
+            {ui.common.languageLabel}:{" "}
+            {activeLang === "hi" ? "हिन्दी (HI)" : "English (EN)"}
           </button>
           <button
             type="button"
@@ -571,7 +631,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
             className="inline-flex items-center gap-1.5 rounded-xl bg-gold/20 px-3.5 py-2 text-xs font-bold text-goldSoft hover:bg-gold/30"
           >
             <Coins className="h-3.5 w-3.5 text-gold" />
-            {user.wallet_credits} Credits • Top Up
+            {user.wallet_credits} {ui.nav.credits} • {ui.dashboard.topUp}
           </button>
         </div>
       </div>
@@ -583,17 +643,15 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
             <div>
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-nebulaTeal">
                 <Compass className="h-3.5 w-3.5" />
-                Step 1 • Birth Details
+                {ui.dashboard.step1}
               </span>
               <h2 className="mt-1 text-2xl font-extrabold text-goldSoft">
                 {profiles.length === 0
-                  ? "Enter Your Birth Details to Reveal Your Kundli"
-                  : "Add a New Birth Chart Profile"}
+                  ? ui.dashboard.revealTitleFirst
+                  : ui.dashboard.revealTitleNew}
               </h2>
               <p className="mt-1 text-xs text-mutedSlate">
-                Your North &amp; South Indian Kundli, D9 Navamsa, 120-year
-                Vimshottari Dasha, and personalized AI predictions generate
-                automatically as soon as you submit.
+                {ui.dashboard.revealSub}
               </p>
             </div>
           </div>
@@ -603,11 +661,11 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
                   <UserIcon className="h-3.5 w-3.5 text-gold" />
-                  Full Name
+                  {ui.common.fullName}
                 </label>
                 <input
                   required
-                  placeholder="e.g., Aarav Sharma"
+                  placeholder={isHi ? "उदा. आरव शर्मा" : "e.g., Aarav Sharma"}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
@@ -617,7 +675,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
                   <Calendar className="h-3.5 w-3.5 text-gold" />
-                  Date of Birth
+                  {ui.common.dob}
                 </label>
                 <input
                   type="date"
@@ -631,7 +689,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
                   <Clock className="h-3.5 w-3.5 text-gold" />
-                  Time of Birth
+                  {ui.common.tob}
                 </label>
                 <input
                   type="time"
@@ -640,12 +698,24 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   onChange={(e) => setNewTob(e.target.value)}
                   className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
                 />
+                {newTob && (
+                  <p className="mt-1 text-[11px] text-nebulaTeal">
+                    24h: {newTob} (
+                    {(() => {
+                      const [hh, mm] = newTob.split(":").map(Number);
+                      const ap = hh >= 12 ? "PM" : "AM";
+                      const h12 = hh % 12 === 0 ? 12 : hh % 12;
+                      return `${h12}:${String(mm || 0).padStart(2, "0")} ${ap}`;
+                    })()}
+                    )
+                  </p>
+                )}
               </div>
 
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs text-mutedSlate">
                   <MapPin className="h-3.5 w-3.5 text-gold" />
-                  Birth City
+                  {ui.common.birthCity}
                 </label>
                 <CityLocationPicker
                   value={newPlace}
@@ -658,7 +728,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex items-center gap-3 text-xs text-mutedSlate">
                 <span>
-                  Coordinates: {newLat}, {newLon} (UTC
+                  {isHi ? "निर्देशांक:" : "Coordinates:"} {newLat}, {newLon} (UTC
                   {Number(newTz) >= 0 ? "+" : ""}
                   {newTz})
                 </span>
@@ -667,7 +737,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   onClick={() => setShowManualCoords((v) => !v)}
                   className="text-goldSoft hover:underline"
                 >
-                  {showManualCoords ? "Hide manual coords" : "Edit coordinates"}
+                  {showManualCoords ? ui.common.hideCoords : ui.common.editCoords}
                 </button>
               </div>
 
@@ -677,7 +747,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 className="inline-flex items-center gap-2 rounded-xl bg-gold px-6 py-3 text-sm font-bold text-obsidian transition hover:bg-goldSoft disabled:opacity-60"
               >
                 <Sparkles className="h-4 w-4" />
-                Reveal My Kundli &amp; AI Predictions
+                {ui.dashboard.submitBtn}
               </button>
             </div>
 
@@ -685,7 +755,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs text-mutedSlate">
-                    Latitude
+                    {ui.common.lat}
                   </label>
                   <input
                     type="number"
@@ -698,7 +768,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-mutedSlate">
-                    Longitude
+                    {ui.common.lon}
                   </label>
                   <input
                     type="number"
@@ -711,7 +781,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs text-mutedSlate">
-                    UTC Offset (hrs)
+                    {ui.common.tzOffset}
                   </label>
                   <input
                     type="number"
@@ -754,7 +824,11 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 : "bg-indigoDeep text-mutedSlate hover:text-starlight"
             }`}
           >
-            {tab === "numerology" ? "Lo Shu & Numerology" : tab}
+            {tab === "kundli"
+              ? ui.dashboard.tabKundli
+              : tab === "palmistry"
+                ? ui.dashboard.tabPalmistry
+                : ui.dashboard.tabNumerology}
           </button>
         ))}
       </div>
@@ -771,30 +845,30 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     onClick={() =>
                       generateKundliForProfile(
                         selectedProfileId,
-                        user.preferred_language,
+                        activeLang,
                         false
                       )
                     }
                     className="inline-flex items-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-bold text-obsidian hover:bg-goldSoft"
                   >
                     <Sparkles className="h-4 w-4" />
-                    Generate Full AI Kundli
+                    {ui.dashboard.generateKundli}
                   </button>
                 )}
                 {kundliReport && (
                   <>
                     {(
                       [
-                        ["overview", "Chart & AI Insights"],
-                        ["direct_results", "Final Direct Results ★"],
-                        ["panchang", "Panchang, Vargas & Maitri"],
-                        ["planets", "Planetary Table"],
-                        ["kp_ashtak", "KP & Ashtakvarga"],
-                        ["dasha", "120-Yr Vimshottari"],
-                        ["dashas_adv", "Yogini, Chara & 5-Yr"],
-                        ["yogas", "Yogas & Doshas"],
-                        ["doshas_remedies", "Sade Sati, Manglik & Gems"],
-                        ["bphs", "BPHS Shlokas & Strengths"],
+                        ["overview", ui.tabs.overview],
+                        ["direct_results", ui.tabs.direct_results],
+                        ["panchang", ui.tabs.panchang],
+                        ["planets", ui.tabs.planets],
+                        ["kp_ashtak", ui.tabs.kp_ashtak],
+                        ["dasha", ui.tabs.dasha],
+                        ["dashas_adv", ui.tabs.dashas_adv],
+                        ["yogas", ui.tabs.yogas],
+                        ["doshas_remedies", ui.tabs.doshas_remedies],
+                        ["bphs", ui.tabs.bphs],
                       ] as [KundliSubTab, string][]
                     ).map(([key, label]) => (
                       <button
@@ -803,7 +877,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                         onClick={() => {
                           setKundliSubTab(key);
                           if ((key === "bphs" || key === "direct_results") && kundliReport) {
-                            void loadBphsDossier(kundliReport.id);
+                            void loadBphsDossier(kundliReport.id, activeLang);
                           }
                         }}
                         className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
@@ -820,13 +894,13 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                       onClick={() =>
                         generateKundliForProfile(
                           selectedProfileId,
-                          user.preferred_language,
+                          activeLang,
                           true
                         )
                       }
                       className="rounded-xl border border-gold/25 px-3.5 py-2 text-xs text-mutedSlate hover:border-gold hover:text-goldSoft"
                     >
-                      Regenerate ({user.preferred_language.toUpperCase()})
+                      {ui.dashboard.regenerate} ({activeLang.toUpperCase()})
                     </button>
                   </>
                 )}
@@ -840,7 +914,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-gold/40 px-4 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
                   >
                     <Download className="h-4 w-4" />
-                    Download Complete 75+ Page PDF
+                    {ui.dashboard.downloadPdf}
                   </button>
                   <button
                     type="button"
@@ -854,7 +928,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-cosmicPurple px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
                   >
                     <MessageSquare className="h-4 w-4" />
-                    Ask AI Astrologer
+                    {ui.dashboard.askAstrologer}
                   </button>
                 </div>
               )}
@@ -876,7 +950,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                             : "text-mutedSlate"
                         }`}
                       >
-                        North
+                        {ui.common.north}
                       </button>
                       <button
                         type="button"
@@ -887,7 +961,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                             : "text-mutedSlate"
                         }`}
                       >
-                        South
+                        {ui.common.south}
                       </button>
                     </div>
                     <select
@@ -899,9 +973,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                       }
                       className="rounded-lg border border-gold/30 bg-obsidian px-3 py-1 text-xs text-goldSoft"
                     >
-                      <option value="D1">D1 Rashi</option>
-                      <option value="D9">D9 Navamsa</option>
-                      <option value="BHAVA_CHALIT">Bhava Chalit</option>
+                      <option value="D1">{ui.common.d1}</option>
+                      <option value="D9">{ui.common.d9}</option>
+                      <option value="BHAVA_CHALIT">{ui.common.chalit}</option>
                     </select>
                   </div>
 
@@ -919,32 +993,35 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
 
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px]">
                     <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
-                      <div className="text-mutedSlate">Lagna</div>
+                      <div className="text-mutedSlate">{ui.common.lagna}</div>
                       <div className="mt-0.5 font-bold text-goldSoft">
-                        {kundliReport.raw_astronomical_json.ascendant.sign_name}
+                        {tSign(kundliReport.raw_astronomical_json.ascendant.sign_name, activeLang)}
                       </div>
                     </div>
                     <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
-                      <div className="text-mutedSlate">Nakshatra</div>
+                      <div className="text-mutedSlate">{ui.common.nakshatra}</div>
                       <div className="mt-0.5 font-bold text-goldSoft">
-                        {
+                        {tNakshatra(
                           kundliReport.raw_astronomical_json.vimshottari_dasha
-                            .birth_nakshatra
-                        }
+                            .birth_nakshatra,
+                          activeLang
+                        )}
                       </div>
                     </div>
                     <div className="rounded-xl border border-gold/20 bg-obsidian/70 p-2.5">
-                      <div className="text-mutedSlate">Active Dasha</div>
+                      <div className="text-mutedSlate">{ui.common.activeDasha}</div>
                       <div className="mt-0.5 font-bold text-nebulaTeal">
-                        {
+                        {tPlanet(
                           kundliReport.raw_astronomical_json.vimshottari_dasha
-                            .current_active.mahadasha
-                        }
+                            .current_active.mahadasha,
+                          activeLang
+                        )}
                         /
-                        {
+                        {tPlanet(
                           kundliReport.raw_astronomical_json.vimshottari_dasha
-                            .current_active.antardasha
-                        }
+                            .current_active.antardasha,
+                          activeLang
+                        )}
                       </div>
                     </div>
                   </div>
@@ -954,27 +1031,27 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <div className="space-y-4 lg:col-span-7">
                 {[
                   [
-                    "Executive Summary",
+                    ui.dashboard.aiHeadings.exec,
                     kundliReport.ai_interpretation_json.executive_summary,
                   ],
                   [
-                    "Core Personality & Lagna",
+                    ui.dashboard.aiHeadings.lagna,
                     kundliReport.ai_interpretation_json.core_personality_and_lagna,
                   ],
                   [
-                    "Career & Financial Growth",
+                    ui.dashboard.aiHeadings.career,
                     kundliReport.ai_interpretation_json.career_and_financial_growth,
                   ],
                   [
-                    "Marriage & Relationships",
+                    ui.dashboard.aiHeadings.marriage,
                     kundliReport.ai_interpretation_json.marriage_and_relationships,
                   ],
                   [
-                    "Health Tendencies",
+                    ui.dashboard.aiHeadings.health,
                     kundliReport.ai_interpretation_json.health_tendencies,
                   ],
                   [
-                    "Active Dasha Forecast",
+                    ui.dashboard.aiHeadings.dasha,
                     kundliReport.ai_interpretation_json.active_dasha_forecast,
                   ],
                 ].map(([heading, text]) => (
@@ -990,7 +1067,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   .length > 0 && (
                   <div className="glass-card rounded-2xl p-5">
                     <h3 className="text-sm font-bold text-goldSoft">
-                      Traditional Vedic Remedies
+                      {ui.dashboard.aiHeadings.remedies}
                     </h3>
                     <div className="mt-3 space-y-2.5 text-xs">
                       {kundliReport.ai_interpretation_json.traditional_vedic_remedies.map(
@@ -1017,13 +1094,13 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-gold/20 text-goldSoft">
-                    <th className="py-2.5">Graha</th>
-                    <th>Rashi &amp; Degree</th>
-                    <th>Nakshatra (Pada)</th>
-                    <th>D1 House</th>
-                    <th>Bhava House</th>
-                    <th>D9 Navamsa</th>
-                    <th>Dignity</th>
+                    <th className="py-2.5">{ui.planetTable.graha}</th>
+                    <th>{ui.planetTable.signDeg}</th>
+                    <th>{ui.planetTable.nakshatra}</th>
+                    <th>{ui.planetTable.d1House}</th>
+                    <th>{ui.planetTable.bhavaHouse}</th>
+                    <th>{ui.planetTable.d9Navamsa}</th>
+                    <th>{ui.planetTable.dignity}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -1033,22 +1110,29 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                   ].map((p) => (
                     <tr key={p.name}>
                       <td className="py-2.5 font-semibold">
-                        {p.name} ({p.sanskrit_name})
-                        {p.is_retrograde ? " [R]" : ""}
-                        {p.is_combust ? " [C]" : ""}
+                        {tPlanet(p.name, activeLang)}{" "}
+                        {!isHi && `(${p.sanskrit_name})`}
+                        {p.is_retrograde ? ` ${ui.planetTable.retroTag}` : ""}
+                        {p.is_combust ? ` ${ui.planetTable.combustTag}` : ""}
                       </td>
                       <td>
-                        {p.sign_name} {p.formatted_degree}
+                        {tSign(p.sign_name, activeLang)} {p.formatted_degree}
                       </td>
                       <td>
-                        {p.nakshatra.name} (P{p.nakshatra.pada})
+                        {tNakshatra(p.nakshatra.name, activeLang)} (
+                        {isHi ? "च" : "P"}
+                        {p.nakshatra.pada})
                       </td>
-                      <td>H{p.whole_sign_house}</td>
-                      <td>H{p.bhava_chalit_house}</td>
+                      <td>{ui.common.housePrefix}{p.whole_sign_house}</td>
+                      <td>{ui.common.housePrefix}{p.bhava_chalit_house}</td>
                       <td>
-                        {p.navamsa_sign_name} (H{p.navamsa_house})
+                        {tSign(p.navamsa_sign_name, activeLang)} (
+                        {ui.common.housePrefix}
+                        {p.navamsa_house})
                       </td>
-                      <td className="capitalize text-goldSoft">{p.dignity}</td>
+                      <td className="capitalize text-goldSoft">
+                        {tVedic(p.dignity, activeLang)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1073,10 +1157,10 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-goldSoft">
-                          {m.planet} Mahadasha
+                          {tPlanet(m.planet, activeLang)} {ui.common.mahadasha}
                         </span>
                         <span className="text-xs text-mutedSlate">
-                          {m.years.toFixed(1)} yrs
+                          {m.years.toFixed(1)} {ui.common.yrs}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-nebulaTeal">
@@ -1089,7 +1173,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                             className="flex justify-between"
                           >
                             <span>
-                              {m.planet}-{a.planet}
+                              {tPlanet(m.planet, activeLang)}-{tPlanet(a.planet, activeLang)}
                             </span>
                             <span>
                               {a.start_date} → {a.end_date}
@@ -1115,7 +1199,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 >
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-goldSoft">
-                      {y.name} ({y.sanskrit_name})
+                      {isHi ? y.sanskrit_name : `${y.name} (${y.sanskrit_name})`}
                     </h3>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
@@ -1126,7 +1210,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                           : "bg-white/10 text-mutedSlate"
                       }`}
                     >
-                      {y.is_present ? y.severity : "Not Present"}
+                      {y.is_present
+                        ? tVedic(y.severity, activeLang)
+                        : tVedic("Not Present", activeLang)}
                     </span>
                   </div>
                   <p className="mt-2 text-xs text-starlight/85">{y.details}</p>
@@ -1162,15 +1248,15 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 <div className="grid gap-6 lg:grid-cols-2">
                   <div className="glass-card overflow-x-auto rounded-2xl p-5">
                     <h3 className="mb-3 text-sm font-bold text-goldSoft">
-                      BPHS Ch. 27–28: Shadbala (Rupas) &amp; Ishta/Kashta
+                      {ui.dashboard.bphsShadbalaTitle}
                     </h3>
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-gold/20 text-goldSoft">
-                          <th className="py-2">Planet</th>
-                          <th>Rupas (Req)</th>
-                          <th>Ishta / Kashta</th>
-                          <th>Status</th>
+                          <th className="py-2">{ui.dashboard.planet}</th>
+                          <th>{ui.dashboard.rupasReq}</th>
+                          <th>{ui.dashboard.ishtaKashta}</th>
+                          <th>{ui.dashboard.status}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5">
@@ -1178,7 +1264,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                           kundliReport.raw_astronomical_json.bphs_extended.shadbala
                         ).map((sb) => (
                           <tr key={sb.planet}>
-                            <td className="py-2 font-semibold">{sb.planet}</td>
+                            <td className="py-2 font-semibold">
+                              {tPlanet(sb.planet, activeLang)}
+                            </td>
                             <td>
                               {sb.total_rupas.toFixed(2)} ({sb.required_rupas.toFixed(1)})
                             </td>
@@ -1192,7 +1280,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                                   : "text-amber-300"
                               }
                             >
-                              {sb.is_strong ? "Strong" : "Moderate"}
+                              {sb.is_strong
+                                ? tVedic("Strong", activeLang)
+                                : tVedic("Moderate", activeLang)}
                             </td>
                           </tr>
                         ))}
@@ -1202,15 +1292,17 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
 
                   <div className="glass-card overflow-x-auto rounded-2xl p-5">
                     <h3 className="mb-3 text-sm font-bold text-goldSoft">
-                      BPHS Ch. 45: Planetary Avasthas
+                      {isHi
+                        ? "बृहत् पाराशर अध्याय 45: ग्रह अवस्थाएं"
+                        : "BPHS Ch. 45: Planetary Avasthas"}
                     </h3>
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-gold/20 text-goldSoft">
-                          <th className="py-2">Planet</th>
-                          <th>Baladi</th>
-                          <th>Deeptadi</th>
-                          <th>Sayanadi</th>
+                          <th className="py-2">{ui.dashboard.planet}</th>
+                          <th>{isHi ? "बालादि" : "Baladi"}</th>
+                          <th>{isHi ? "दीप्तादि" : "Deeptadi"}</th>
+                          <th>{isHi ? "शयनादि" : "Sayanadi"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5">
@@ -1218,7 +1310,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                           kundliReport.raw_astronomical_json.bphs_extended.avasthas
                         ).map((av) => (
                           <tr key={av.planet}>
-                            <td className="py-2 font-semibold">{av.planet}</td>
+                            <td className="py-2 font-semibold">
+                              {tPlanet(av.planet, activeLang)}
+                            </td>
                             <td>{av.baladi}</td>
                             <td>{av.deeptadi}</td>
                             <td className="text-goldSoft">{av.sayanadi}</td>
@@ -1234,7 +1328,9 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-bold text-goldSoft">
-                      Matched BPHS Vol. 1 Shlokas ({bphsDossier.total_rules_matched} Rules)
+                      {isHi
+                        ? `बृहत् पाराशर होरा शास्त्र नियम (${bphsDossier.total_rules_matched} नियम)`
+                        : `Matched BPHS Vol. 1 Shlokas (${bphsDossier.total_rules_matched} Rules)`}
                     </h3>
                     <button
                       type="button"
@@ -1242,20 +1338,32 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-obsidian"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Download Complete PDF
+                      {ui.dashboard.downloadPdf}
                     </button>
                   </div>
 
-                  {[
-                    ["1. Ascendant & Functional Nature", bphsDossier.lagna_and_functional_nature],
-                    ["2. 12 Bhava Lord Placements (Ch. 24)", bphsDossier.bhava_lord_effects],
-                    ["3. House-by-House Effects (Ch. 12–23)", bphsDossier.house_by_house_effects],
-                    ["4. Active Yogas & Doshas (Ch. 35–42)", bphsDossier.active_yogas_and_doshas],
-                    ["5. Planetary Avasthas (Ch. 45)", bphsDossier.planetary_avasthas],
-                    ["6. Karakamsa & Arudha Padas (Ch. 29–33)", bphsDossier.karakamsa_and_padas],
-                    ["7. Upagrahas (Ch. 25)", bphsDossier.upagraha_effects],
-                    ["8. Strength & Maraka Principles", bphsDossier.strength_and_longevity_principles],
-                  ].map(([title, rules]) =>
+                  {(isHi
+                    ? [
+                        ["1. लग्न एवं योगकारक प्रकृति", bphsDossier.lagna_and_functional_nature],
+                        ["2. द्वादश भावेश फल (अध्याय 24)", bphsDossier.bhava_lord_effects],
+                        ["3. भाव-वार शास्त्रीय फल (अध्याय 12–23)", bphsDossier.house_by_house_effects],
+                        ["4. सक्रिय योग एवं दोष (अध्याय 35–42)", bphsDossier.active_yogas_and_doshas],
+                        ["5. ग्रह अवस्थाएं (अध्याय 45)", bphsDossier.planetary_avasthas],
+                        ["6. कारकांश एवं आरूढ़ पद (अध्याय 29–33)", bphsDossier.karakamsa_and_padas],
+                        ["7. उपग्रह फल (अध्याय 25)", bphsDossier.upagraha_effects],
+                        ["8. षड्बल एवं मारक सिद्धांत", bphsDossier.strength_and_longevity_principles],
+                      ]
+                    : [
+                        ["1. Ascendant & Functional Nature", bphsDossier.lagna_and_functional_nature],
+                        ["2. 12 Bhava Lord Placements (Ch. 24)", bphsDossier.bhava_lord_effects],
+                        ["3. House-by-House Effects (Ch. 12–23)", bphsDossier.house_by_house_effects],
+                        ["4. Active Yogas & Doshas (Ch. 35–42)", bphsDossier.active_yogas_and_doshas],
+                        ["5. Planetary Avasthas (Ch. 45)", bphsDossier.planetary_avasthas],
+                        ["6. Karakamsa & Arudha Padas (Ch. 29–33)", bphsDossier.karakamsa_and_padas],
+                        ["7. Upagrahas (Ch. 25)", bphsDossier.upagraha_effects],
+                        ["8. Strength & Maraka Principles", bphsDossier.strength_and_longevity_principles],
+                      ]
+                  ).map(([title, rules]) =>
                     (rules as typeof bphsDossier.bhava_lord_effects).length > 0 ? (
                       <div key={String(title)} className="glass-card space-y-3 rounded-2xl p-5">
                         <h4 className="text-sm font-bold text-nebulaTeal">

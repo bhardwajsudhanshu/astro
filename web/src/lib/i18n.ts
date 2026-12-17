@@ -1,0 +1,490 @@
+import type { LanguageCode } from "./types";
+
+export const PLANET_HI: Record<string, string> = {
+  Sun: "सूर्य",
+  Moon: "चन्द्र",
+  Mars: "मंगल",
+  Mercury: "बुध",
+  Jupiter: "गुरु",
+  Venus: "शुक्र",
+  Saturn: "शनि",
+  Rahu: "राहु",
+  Ketu: "केतु",
+  Ascendant: "लग्न",
+};
+
+export const PLANET_ABBR_EN: Record<string, string> = {
+  Sun: "Su",
+  Moon: "Mo",
+  Mars: "Ma",
+  Mercury: "Me",
+  Jupiter: "Ju",
+  Venus: "Ve",
+  Saturn: "Sa",
+  Rahu: "Ra",
+  Ketu: "Ke",
+};
+
+export const PLANET_ABBR_HI: Record<string, string> = {
+  Sun: "सू",
+  Moon: "चं",
+  Mars: "मं",
+  Mercury: "बु",
+  Jupiter: "गु",
+  Venus: "शु",
+  Saturn: "श",
+  Rahu: "रा",
+  Ketu: "के",
+};
+
+export const RASHI_HI: Record<string, string> = {
+  Aries: "मेष",
+  Taurus: "वृषभ",
+  Gemini: "मिथुन",
+  Cancer: "कर्क",
+  Leo: "सिंह",
+  Virgo: "कन्या",
+  Libra: "तुला",
+  Scorpio: "वृश्चिक",
+  Sagittarius: "धनु",
+  Capricorn: "मकर",
+  Aquarius: "कुम्भ",
+  Pisces: "मीन",
+};
+
+export const RASHI_SHORT_EN = [
+  "Ari",
+  "Tau",
+  "Gem",
+  "Can",
+  "Leo",
+  "Vir",
+  "Lib",
+  "Sco",
+  "Sag",
+  "Cap",
+  "Aqu",
+  "Pis",
+];
+
+export const RASHI_SHORT_HI = [
+  "मेष",
+  "वृष",
+  "मिथु",
+  "कर्क",
+  "सिंह",
+  "कन्या",
+  "तुला",
+  "वृश्चि",
+  "धनु",
+  "मकर",
+  "कुम्भ",
+  "मीन",
+];
+
+export const NAKSHATRA_HI: Record<string, string> = {
+  Ashwini: "अश्विनी",
+  Bharani: "भरणी",
+  Krittika: "कृत्तिका",
+  Rohini: "रोहिणी",
+  Mrigashira: "मृगशिरा",
+  Mrigshira: "मृगशिरा",
+  Ardra: "आर्द्रा",
+  Punarvasu: "पुनर्वसु",
+  Pushya: "पुष्य",
+  Ashlesha: "आश्लेषा",
+  Magha: "मघा",
+  "Purva Phalguni": "पूर्वा फाल्गुनी",
+  "Uttara Phalguni": "उत्तरा फाल्गुनी",
+  Hasta: "हस्त",
+  Chitra: "चित्रा",
+  Swati: "स्वाती",
+  Vishakha: "विशाखा",
+  Anuradha: "अनुराधा",
+  Jyeshtha: "ज्येष्ठा",
+  Mula: "मूल",
+  Mool: "मूल",
+  "Purva Ashadha": "पूर्वाषाढ़ा",
+  "Purva Shadha": "पूर्वाषाढ़ा",
+  "Uttara Ashadha": "उत्तराषाढ़ा",
+  "Uttra Shadha": "उत्तराषाढ़ा",
+  Shravana: "श्रवण",
+  Shravan: "श्रवण",
+  Dhanishta: "धनिष्ठा",
+  Dhanishtha: "धनिष्ठा",
+  Shatabhisha: "शतभिषा",
+  Shatbhisha: "शतभिषा",
+  "Purva Bhadrapada": "पूर्वाभाद्रपद",
+  "Uttara Bhadrapada": "उत्तराभाद्रपद",
+  "Uttra Bhadrapad": "उत्तराभाद्रपद",
+  Revati: "रेवती",
+};
+
+const GENERAL_HI_MAP: Record<string, string> = {
+  exalted: "उच्च",
+  own_sign: "स्वराशि",
+  moolatrikona: "मूलत्रिकोण",
+  friend: "मित्र राशि",
+  neutral: "सम राशि",
+  enemy: "शत्रु राशि",
+  debilitated: "नीच",
+  Intimate: "अतिमित्र",
+  Friend: "मित्र",
+  Neutral: "सम",
+  Enemy: "शत्रु",
+  Bitter: "अतिशत्रु",
+  "Highly Favorable": "अति शुभ",
+  Favorable: "शुभ",
+  Unfavorable: "प्रतिकूल",
+  "Strong Positive": "प्रबल शुभ",
+  Positive: "शुभ",
+  "Mixed (Conditioned)": "मिश्रित (सशर्त)",
+  Challenging: "चुनौतीपूर्ण",
+  "Shukla Paksha": "शुक्ल पक्ष",
+  "Krishna Paksha": "कृष्ण पक्ष",
+  Brahmin: "ब्राह्मण",
+  Kshatriya: "क्षत्रिय",
+  Vaishya: "वैश्य",
+  Shudra: "शूद्र",
+  Deva: "देव",
+  Manushya: "मनुष्य",
+  Rakshasa: "राक्षस",
+  Adi: "आदि",
+  Madhya: "मध्य",
+  Antya: "अन्त्य",
+  Fire: "अग्नि",
+  Earth: "पृथ्वी",
+  Air: "वायु",
+  Water: "जल",
+  Gold: "स्वर्ण",
+  Silver: "रजत",
+  Copper: "ताम्र",
+  Iron: "लोह",
+  Chatushpada: "चतुष्पद",
+  Manava: "मानव",
+  Maanav: "मानव",
+  Jalachara: "जलचर",
+  Vanachara: "वनचर",
+  Keeta: "कीट",
+  Sunday: "रविवार",
+  Monday: "सोमवार",
+  Tuesday: "मंगलवार",
+  Wednesday: "बुधवार",
+  Thursday: "गुरुवार",
+  Friday: "शुक्रवार",
+  Saturday: "शनिवार",
+  Mangala: "मंगला",
+  Pingala: "पिंगला",
+  Dhanya: "धान्या",
+  Bhramari: "भ्रामरी",
+  Bhadrika: "भद्रिका",
+  Ulka: "उल्का",
+  Siddha: "सिद्धा",
+  Sankata: "संकटा",
+  "LIFE STONE": "जीवन रत्न (लग्नेश)",
+  "BENEFIC STONE": "कारक रत्न (पंचमेश)",
+  "LUCKY STONE": "भाग्य रत्न (नवमेश)",
+  Ruby: "माणिक्य (रूबी)",
+  Pearl: "मोती",
+  "Red Coral": "मूंगा",
+  Emerald: "पन्ना",
+  "Yellow Sapphire": "पुखराज",
+  Diamond: "हीरा / ओपल",
+  "Blue Sapphire": "नीलम",
+  "Hessonite (Gomed)": "गोमेद",
+  "Cat's Eye": "लहसुनिया",
+  "Absent": "अनुपस्थित",
+  "None": "नहीं",
+  "Effective": "प्रभावी",
+  "High": "उच्च",
+  "Low": "अल्प",
+  "Not Present": "अनुपस्थित",
+  high: "प्रबल",
+  moderate: "मध्यम",
+  mild: "सामान्य",
+  cancelled: "परिहार युक्त",
+  none: "अनुपस्थित",
+  Strong: "सशक्त",
+  Moderate: "मध्यम",
+  Weak: "कमजोर",
+};
+
+const VARGA_HI_LABELS: Record<string, string> = {
+  D1: "D1 — लग्न कुण्डली",
+  D2: "D2 — होरा (धन)",
+  D3: "D3 — द्रेक्काण (पराक्रम)",
+  D4: "D4 — चतुर्थांश (संपत्ति)",
+  D5: "D5 — पंचमांश (यश)",
+  D7: "D7 — सप्तांश (संतान)",
+  D8: "D8 — अष्टमांश (आयु)",
+  D9: "D9 — नवांश (विवाह)",
+  D10: "D10 — दशमांश (करियर)",
+  D12: "D12 — द्वादशांश (माता-पिता)",
+  D16: "D16 — षोडशांश (वाहन)",
+  D20: "D20 — विंशांश (भक्ति)",
+  D24: "D24 — चतुर्विंशांश (शिक्षा)",
+  D27: "D27 — सप्तविंशांश (बल)",
+  D30: "D30 — त्रिंशांश (अरिष्ट)",
+  D40: "D40 — खवेदांश (मातृ सुख)",
+  D45: "D45 — अक्षवेदांश (पितृ)",
+  D60: "D60 — षष्ट्यंश (प्रारब्ध)",
+};
+
+export function tPlanet(name: string, lang: LanguageCode): string {
+  if (lang !== "hi") return name;
+  return PLANET_HI[name] ?? name;
+}
+
+export function tPlanetAbbr(name: string, lang: LanguageCode): string {
+  if (lang === "hi") return PLANET_ABBR_HI[name] ?? name.slice(0, 2);
+  return PLANET_ABBR_EN[name] ?? name.slice(0, 2);
+}
+
+export function tSign(name: string, lang: LanguageCode): string {
+  if (lang !== "hi") return name;
+  return RASHI_HI[name] ?? name;
+}
+
+export function tRashiShort(idx: number, lang: LanguageCode): string {
+  const arr = lang === "hi" ? RASHI_SHORT_HI : RASHI_SHORT_EN;
+  return arr[((idx - 1) % 12 + 12) % 12] ?? String(idx);
+}
+
+export function tNakshatra(name: string, lang: LanguageCode): string {
+  if (lang !== "hi") return name;
+  return NAKSHATRA_HI[name] ?? name;
+}
+
+export function tVedic(value: string, lang: LanguageCode): string {
+  if (lang !== "hi" || !value) return value;
+  if (GENERAL_HI_MAP[value]) return GENERAL_HI_MAP[value];
+  if (PLANET_HI[value]) return PLANET_HI[value];
+  if (RASHI_HI[value]) return RASHI_HI[value];
+  if (NAKSHATRA_HI[value]) return NAKSHATRA_HI[value];
+  return value;
+}
+
+export function tVargaLabel(code: string, fallbackName: string, lang: LanguageCode): string {
+  if (lang === "hi") return VARGA_HI_LABELS[code] ?? `${code} — ${fallbackName}`;
+  return `${code} — ${fallbackName}`;
+}
+
+export function getUiText(lang: LanguageCode) {
+  if (lang === "hi") {
+    return {
+      nav: {
+        freeKundli: "निःशुल्क कुण्डली",
+        palmistry: "हस्तरेखा (Palmistry)",
+        numerology: "लो शू अंक ज्योतिष",
+        horoscope: "राशिफल",
+        pricing: "क्रेडिट व शुल्क",
+        dashboard: "डैशबोर्ड",
+        openDashboard: "डैशबोर्ड खोलें",
+        credits: "क्रेडिट",
+        logout: "लॉगआउट",
+        signIn: "लॉगिन करें",
+      },
+      freePage: {
+        title: "निःशुल्क जन्म कुण्डली कैलकुलेटर",
+        subtitle:
+          "स्विस एफेमेरिस (लाहिड़ी अयनांश) द्वारा संचालित। उत्तर भारतीय एवं दक्षिण भारतीय शैली में अपनी संपूर्ण जन्म कुण्डली देखें।",
+      },
+      common: {
+        languageLabel: "भाषा",
+        dob: "जन्म तिथि",
+        tob: "जन्म समय",
+        birthCity: "जन्म स्थान / शहर (स्वतः अक्षांश व समय क्षेत्र)",
+        fullName: "पूरा नाम",
+        north: "उत्तर भारतीय",
+        south: "दक्षिण भारतीय",
+        d1: "D1 लग्न कुण्डली",
+        d9: "D9 नवांश कुण्डली",
+        chalit: "भाव चलित कुण्डली",
+        lagna: "लग्न",
+        nakshatra: "जन्म नक्षत्र",
+        activeDasha: "वर्तमान सक्रिय दशा",
+        pada: "चरण",
+        housePrefix: "भाव ",
+        mahadasha: "महादशा",
+        yrs: "वर्ष",
+        editCoords: "निर्देशांक बदलें",
+        hideCoords: "निर्देशांक छिपाएं",
+        lat: "अक्षांश",
+        lon: "देशांतर",
+        tzOffset: "UTC अंतर (घंटे)",
+        legendNote: "* वक्री • ^ अस्त • लाहिड़ी अयनांश:",
+      },
+      tabs: {
+        overview: "कुण्डली एवं AI फलादेश",
+        chart: "जन्म कुण्डली चक्र",
+        direct_results: "प्रत्यक्ष अंतिम फलादेश ★",
+        panchang: "पंचांग, षोडशवर्ग व मैत्री",
+        planets: "ग्रह स्पष्ट तालिका",
+        kp_ashtak: "KP पद्धति एवं अष्टकवर्ग",
+        dasha: "120-वर्ष विंशोत्तरी दशा",
+        dashas_adv: "योगिनी, चर दशा व 5-वर्षीय फल",
+        yogas: "योग एवं दोष",
+        doshas_remedies: "साढ़ेसाती, मांगलिक व रत्न",
+        bphs: "बृहत् पाराशर श्लोक व बल",
+      },
+      planetTable: {
+        graha: "ग्रह",
+        signDeg: "राशि एवं अंश",
+        nakshatra: "नक्षत्र (चरण)",
+        d1House: "लग्न भाव",
+        bhavaHouse: "चलित भाव",
+        d9Navamsa: "नवांश (D9)",
+        dignity: "स्थिति / बल",
+        retroTag: "[वक्री]",
+        combustTag: "[अस्त]",
+      },
+      freeTool: {
+        generateBtn: "कुण्डली बनाएं",
+        computingBtn: "गणना हो रही है...",
+        unlockBtn: "पूर्ण AI फलादेश एवं 75+ पेज PDF पाएं →",
+        summaryHeading: "जन्म कुण्डली सारांश",
+      },
+      dashboard: {
+        namaste: "नमस्ते",
+        addChart: "नई कुण्डली जोड़ें",
+        closeForm: "फॉर्म बंद करें",
+        step1: "चरण 1 • जन्म विवरण",
+        revealTitleFirst: "अपनी कुण्डली देखने के लिए जन्म विवरण दर्ज करें",
+        revealTitleNew: "नया जन्म विवरण प्रोफाइल जोड़ें",
+        revealSub:
+          "सबमिट करते ही आपकी उत्तर/दक्षिण भारतीय कुण्डली, नवांश D9, 120-वर्षीय विंशोत्तरी दशा, प्रत्यक्ष परिणाम और AI भविष्यफल तैयार हो जाते हैं।",
+        submitBtn: "मेरी कुण्डली एवं AI भविष्यफल बनाएं",
+        generateKundli: "पूर्ण एआई कुण्डली बनाएं",
+        regenerate: "पुनः बनाएं",
+        downloadPdf: "संपूर्ण 75+ पेज हिंदी PDF डाउनलोड करें",
+        askAstrologer: "AI ज्योतिषी से पूछें",
+        tabKundli: "कुण्डली",
+        tabPalmistry: "हस्तरेखा (Palmistry)",
+        tabNumerology: "लो शू अंक ज्योतिष",
+        topUp: "क्रेडिट जोड़ें",
+        aiHeadings: {
+          exec: "समग्र सारांश",
+          lagna: "व्यक्तित्व एवं लग्न फल",
+          career: "करियर एवं आर्थिक उन्नति",
+          marriage: "विवाह एवं संबंध",
+          health: "स्वास्थ्य एवं प्रकृति",
+          dasha: "सक्रिय दशा भविष्यफल",
+          remedies: "पारंपरिक वैदिक उपाय",
+        },
+        bphsShadbalaTitle: "बृहत् पाराशर अध्याय 27–28: षड्बल (रूप) एवं इष्ट/कष्ट बल",
+        planet: "ग्रह",
+        rupasReq: "रूप (न्यूनतम)",
+        ishtaKashta: "इष्ट / कष्ट",
+        status: "स्थिति",
+      },
+    };
+  }
+
+  return {
+    nav: {
+      freeKundli: "Free Kundli",
+      palmistry: "Palmistry",
+      numerology: "Lo Shu Numerology",
+      horoscope: "Horoscope",
+      pricing: "Pricing",
+      dashboard: "Dashboard",
+      openDashboard: "Open Dashboard",
+      credits: "Credits",
+      logout: "Logout",
+      signIn: "Sign In",
+    },
+    freePage: {
+      title: "Free Deterministic Janam Kundli Calculator",
+      subtitle:
+        "Powered by Swiss Ephemeris (Sidereal Lahiri Ayanamsa). Switch freely between North Indian Diamond and South Indian Square chart styles.",
+    },
+    common: {
+      languageLabel: "Language",
+      dob: "Date of Birth",
+      tob: "Time of Birth",
+      birthCity: "Birth City (auto-resolves coordinates & timezone)",
+      fullName: "Full Name",
+      north: "North",
+      south: "South",
+      d1: "D1 Rashi",
+      d9: "D9 Navamsa",
+      chalit: "Bhava Chalit",
+      lagna: "Ascendant (Lagna)",
+      nakshatra: "Birth Nakshatra",
+      activeDasha: "Active Dasha",
+      pada: "Pada",
+      housePrefix: "H",
+      mahadasha: "Mahadasha",
+      yrs: "yrs",
+      editCoords: "Edit coordinates",
+      hideCoords: "Hide coordinates",
+      lat: "Latitude",
+      lon: "Longitude",
+      tzOffset: "UTC Offset (hrs)",
+      legendNote: "* Retrograde • ^ Combust • Lahiri Ayanamsa:",
+    },
+    tabs: {
+      overview: "Chart & AI Insights",
+      chart: "Kundli Chart",
+      direct_results: "Final Direct Results ★",
+      panchang: "Panchang, Vargas & Maitri",
+      planets: "Planetary Table",
+      kp_ashtak: "KP & Ashtakvarga",
+      dasha: "120-Yr Vimshottari",
+      dashas_adv: "Yogini, Chara & 5-Yr",
+      yogas: "Yogas & Doshas",
+      doshas_remedies: "Sade Sati, Manglik & Gems",
+      bphs: "BPHS Shlokas & Strengths",
+    },
+    planetTable: {
+      graha: "Graha",
+      signDeg: "Rashi & Degree",
+      nakshatra: "Nakshatra (Pada)",
+      d1House: "D1 House",
+      bhavaHouse: "Bhava House",
+      d9Navamsa: "D9 Navamsa",
+      dignity: "Dignity",
+      retroTag: "[R]",
+      combustTag: "[C]",
+    },
+    freeTool: {
+      generateBtn: "Generate Kundli",
+      computingBtn: "Computing...",
+      unlockBtn: "Unlock Full Gemini AI Interpretation & PDF →",
+      summaryHeading: "Natal Chart Summary",
+    },
+    dashboard: {
+      namaste: "Namaste",
+      addChart: "Add Birth Chart",
+      closeForm: "Close Form",
+      step1: "Step 1 • Birth Details",
+      revealTitleFirst: "Enter Your Birth Details to Reveal Your Kundli",
+      revealTitleNew: "Add a New Birth Chart Profile",
+      revealSub:
+        "Your North & South Indian Kundli, D9 Navamsa, 120-year Vimshottari Dasha, and personalized AI predictions generate automatically as soon as you submit.",
+      submitBtn: "Reveal My Kundli & AI Predictions",
+      generateKundli: "Generate Full AI Kundli",
+      regenerate: "Regenerate",
+      downloadPdf: "Download Complete 75+ Page PDF",
+      askAstrologer: "Ask AI Astrologer",
+      tabKundli: "kundli",
+      tabPalmistry: "palmistry",
+      tabNumerology: "Lo Shu & Numerology",
+      topUp: "Top Up",
+      aiHeadings: {
+        exec: "Executive Summary",
+        lagna: "Core Personality & Lagna",
+        career: "Career & Financial Growth",
+        marriage: "Marriage & Relationships",
+        health: "Health Tendencies",
+        dasha: "Active Dasha Forecast",
+        remedies: "Traditional Vedic Remedies",
+      },
+      bphsShadbalaTitle: "BPHS Ch. 27–28: Shadbala (Rupas) & Ishta/Kashta",
+      planet: "Planet",
+      rupasReq: "Rupas (Req)",
+      ishtaKashta: "Ishta / Kashta",
+      status: "Status",
+    },
+  };
+}

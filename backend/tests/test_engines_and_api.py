@@ -273,6 +273,23 @@ def test_comprehensive_vedic_kp_ashtakvarga_and_pdf_generation() -> None:
     assert raw.planets["Moon"].sign_name == "Sagittarius"
     assert raw.planets["Moon"].nakshatra.name == "Mula"
     assert raw.planets["Moon"].nakshatra.pada == 4
+    assert raw.planets["Rahu"].sign_name == "Leo"
+    assert raw.planets["Rahu"].formatted_degree == "18°34'33\""
+
+    # Verify 1995-12-07 19:12 Hilsa uses standard Vedic MEAN_NODE (Rahu in Virgo H4)
+    raw_hilsa = AstroEngine().calculate_kundli(
+        dob=dt.date(1995, 12, 7),
+        tob=dt.time(19, 12),
+        latitude=25.3007,
+        longitude=85.2494,
+        timezone_offset=5.5,
+        full_name="Hilsa Verification",
+    )
+    assert raw_hilsa.ascendant.sign_name == "Gemini"
+    assert raw_hilsa.planets["Rahu"].sign_name == "Virgo"
+    assert raw_hilsa.planets["Rahu"].whole_sign_house == 4
+    assert raw_hilsa.planets["Ketu"].sign_name == "Pisces"
+    assert raw_hilsa.planets["Ketu"].whole_sign_house == 10
 
     ext = raw.comprehensive_extras
     assert ext is not None
@@ -476,3 +493,63 @@ async def test_location_search_resolves_indian_villages_and_timezone(
         assert "Bithur" in rows[0]["name"]
         assert rows[0]["timezone_name"] == "Asia/Kolkata"
         assert rows[0]["timezone_offset"] == 5.5
+
+
+@pytest.mark.asyncio
+async def test_bilingual_hindi_kundli_direct_results_and_pdf() -> None:
+    from app.models import LanguageCode
+    from app.services.hindi_localization import localize_raw_kundli_copy_hi
+
+    raw = AstroEngine().calculate_kundli(
+        dob=date(1995, 12, 7),
+        tob=time(19, 12, 0),
+        latitude=25.3007,
+        longitude=85.2494,
+        timezone_offset=5.5,
+        reference_date=date(2026, 12, 16),
+    )
+    try:
+        async with AsyncSessionLocal() as db:
+            dossier_hi = await BPHSMatcherService().match_chart(
+                db=db,
+                raw_kundli=raw,
+                language=LanguageCode.HI,
+            )
+    finally:
+        await engine.dispose()
+
+    assert dossier_hi.direct_results is not None
+    assert "लग्न" in dossier_hi.direct_results.executive_verdict
+    assert any("राहु" in v.headline for v in dossier_hi.direct_results.planet_verdicts)
+
+    raw_hi = localize_raw_kundli_copy_hi(raw)
+    raw_hi.direct_results = dossier_hi.direct_results  # type: ignore[attr-defined]
+    hindi_pdf = KundliPdfService().generate_pdf(
+        profile_name="सुधांशु",
+        birth_profile=None,
+        raw_kundli=raw_hi,  # type: ignore[arg-type]
+        dossier=dossier_hi,
+        chart_style="north",
+        language=LanguageCode.HI,
+    )
+    assert hindi_pdf.startswith(b"%PDF-")
+    assert len(hindi_pdf) > 20_000
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/v1/kundli/public-free",
+            json={
+                "dob": "1995-12-07",
+                "tob": "19:12:00",
+                "latitude": 25.3007,
+                "longitude": 85.2494,
+                "timezone_offset": 5.5,
+                "language": "hi",
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["direct_results"] is not None
+        assert "लग्न" in body["direct_results"]["executive_verdict"]
+

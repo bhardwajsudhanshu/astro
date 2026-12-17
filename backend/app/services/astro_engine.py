@@ -353,7 +353,7 @@ class AstroEngine:
     def __init__(
         self,
         ephe_path: str | None = None,
-        use_true_node: bool = True,
+        use_true_node: bool = False,
     ) -> None:
         self._ephe_path = ephe_path or os.getenv("SWISSEPH_EPHE_PATH")
         self._use_true_node = use_true_node

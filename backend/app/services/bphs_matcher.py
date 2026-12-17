@@ -7,19 +7,33 @@ from typing import Iterable
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import BPHSRule
+from app.models import BPHSRule, LanguageCode
 from app.schemas import BPHSMatchedDossier, BPHSRuleMatch, RawKundliData
 from app.services.direct_results_engine import DirectResultsEngine
+from app.services.hindi_localization import (
+    BPHS_CAT_HI,
+    hi_avastha_word,
+    hi_dignity,
+    hi_planet,
+    hi_planet_list,
+    hi_sign,
+    localize_text_terms_hi,
+)
 
 
-def _to_match(rule: BPHSRule, reason: str) -> BPHSRuleMatch:
+def _to_match(
+    rule: BPHSRule,
+    reason: str,
+    language: LanguageCode = LanguageCode.EN,
+) -> BPHSRuleMatch:
+    is_hi = language == LanguageCode.HI
     return BPHSRuleMatch(
         rule_code=rule.rule_code,
         chapter_number=rule.chapter_number,
         shloka_range=rule.shloka_range,
         page_number=rule.page_number,
-        rule_category=rule.rule_category,
-        title=rule.title,
+        rule_category=BPHS_CAT_HI.get(rule.rule_category, rule.rule_category) if is_hi else rule.rule_category,
+        title=localize_text_terms_hi(rule.title) if is_hi else rule.title,
         match_reason=reason,
         shloka_text=rule.shloka_text,
         commentary_notes=rule.commentary_notes,
@@ -33,8 +47,10 @@ class BPHSMatcherService:
         self,
         db: AsyncSession,
         raw_kundli: RawKundliData,
+        language: LanguageCode = LanguageCode.EN,
     ) -> BPHSMatchedDossier:
         """Assemble a complete BPHS Vol. 1 dossier for the native's birth chart."""
+        is_hi = language == LanguageCode.HI
         ext = raw_kundli.bphs_extended
         if ext is None:
             return BPHSMatchedDossier()
@@ -63,7 +79,12 @@ class BPHSMatcherService:
         lagna_matches = _dedup(
             _to_match(
                 r,
-                f"Ascendant {lagna_sign} (Yogakarakas: {', '.join(ext.lagna_functional_profile.yogakarakas) or 'None'})",
+                (
+                    f"लग्न {hi_sign(lagna_sign)} (योगकारक: {hi_planet_list(ext.lagna_functional_profile.yogakarakas)})"
+                    if is_hi
+                    else f"Ascendant {lagna_sign} (Yogakarakas: {', '.join(ext.lagna_functional_profile.yogakarakas) or 'None'})"
+                ),
+                language,
             )
             for r in lagna_res.scalars().all()
         )
@@ -84,11 +105,16 @@ class BPHSMatcherService:
             rule = ch24_by_pair.get((placement.lord_house, placement.placed_house))
             if rule is not None:
                 reason = (
-                    f"House {placement.lord_house} Lord ({placement.lord_planet}) "
-                    f"in House {placement.placed_house} ({placement.placed_sign_name}, "
-                    f"{placement.dignity})"
+                    f"{placement.lord_house}वें भाव के स्वामी ({hi_planet(placement.lord_planet)}) "
+                    f"भाव {placement.placed_house} ({hi_sign(placement.placed_sign_name)}, {hi_dignity(placement.dignity)}) में स्थित"
+                    if is_hi
+                    else (
+                        f"House {placement.lord_house} Lord ({placement.lord_planet}) "
+                        f"in House {placement.placed_house} ({placement.placed_sign_name}, "
+                        f"{placement.dignity})"
+                    )
                 )
-                bhava_lord_matches.extend(_dedup([_to_match(rule, reason)]))
+                bhava_lord_matches.extend(_dedup([_to_match(rule, reason, language)]))
 
         # 3. House-by-House Effects (Ch. 12-23) matching planets occupying each house
         house_res = await db.execute(
@@ -110,11 +136,16 @@ class BPHSMatcherService:
             for rule in candidates:
                 rule_planets = set(rule.condition_json.get("planets", []))
                 if occupants and (occupants & rule_planets):
-                    matched_p = ", ".join(sorted(occupants & rule_planets))
+                    matched_list = sorted(occupants & rule_planets)
                     house_matches_raw.append(
                         _to_match(
                             rule,
-                            f"House {house_slot.house_number} occupied by {matched_p}",
+                            (
+                                f"भाव {house_slot.house_number} में {hi_planet_list(matched_list)} स्थित"
+                                if is_hi
+                                else f"House {house_slot.house_number} occupied by {', '.join(matched_list)}"
+                            ),
+                            language,
                         )
                     )
                     picked += 1
@@ -122,7 +153,12 @@ class BPHSMatcherService:
                     house_matches_raw.append(
                         _to_match(
                             rule,
-                            f"House {house_slot.house_number} ({house_slot.sign_name}) core signification",
+                            (
+                                f"भाव {house_slot.house_number} ({hi_sign(house_slot.sign_name)}) का मूल कारकत्व"
+                                if is_hi
+                                else f"House {house_slot.house_number} ({house_slot.sign_name}) core signification"
+                            ),
+                            language,
                         )
                     )
                     picked += 1
@@ -148,7 +184,15 @@ class BPHSMatcherService:
             )
             for r in y_res.scalars().all():
                 yoga_matches_raw.append(
-                    _to_match(r, f"Active {yoga.name}: {yoga.details}")
+                    _to_match(
+                        r,
+                        (
+                            f"सक्रिय {yoga.sanskrit_name}: {localize_text_terms_hi(yoga.details)}"
+                            if is_hi
+                            else f"Active {yoga.name}: {yoga.details}"
+                        ),
+                        language,
+                    )
                 )
         active_yoga_matches = _dedup(yoga_matches_raw)
 
@@ -161,7 +205,6 @@ class BPHSMatcherService:
         ch45_rules = avastha_res.scalars().all()
         avastha_matches_raw: list[BPHSRuleMatch] = []
         for p_name, state in ext.avasthas.items():
-            # Prefer planet-specific Sayanadi rule (40-51..135-146), fallback to generic Sayanadi
             planet_rule = next(
                 (r for r in ch45_rules if r.condition_json.get("primary_planet") == p_name),
                 None,
@@ -181,7 +224,12 @@ class BPHSMatcherService:
                 avastha_matches_raw.append(
                     _to_match(
                         planet_rule,
-                        f"{p_name} in {state.sayanadi} Sayanadi & {state.baladi} Baladi Avastha",
+                        (
+                            f"{hi_planet(p_name)} — {state.sayanadi} शयनादि एवं {hi_avastha_word(state.baladi)} बालादि अवस्था"
+                            if is_hi
+                            else f"{p_name} in {state.sayanadi} Sayanadi & {state.baladi} Baladi Avastha"
+                        ),
+                        language,
                     )
                 )
 
@@ -191,7 +239,15 @@ class BPHSMatcherService:
                 for r in ch45_rules:
                     if laj in set(r.condition_json.get("avasthas", [])):
                         avastha_matches_raw.append(
-                            _to_match(r, f"{p_name} in {laj} Avastha ({state.deeptadi})")
+                            _to_match(
+                                r,
+                                (
+                                    f"{hi_planet(p_name)} — {laj} अवस्था ({hi_avastha_word(state.deeptadi)})"
+                                    if is_hi
+                                    else f"{p_name} in {laj} Avastha ({state.deeptadi})"
+                                ),
+                                language,
+                            )
                         )
                         break
         avastha_matches = _dedup(avastha_matches_raw)
@@ -211,7 +267,12 @@ class BPHSMatcherService:
         karaka_matches = _dedup(
             _to_match(
                 r,
-                f"Atmakaraka {ext.chara_karakas[0].planet} -> Karakamsa in {ext.karakamsa_sign_name}",
+                (
+                    f"आत्मकारक {hi_planet(ext.chara_karakas[0].planet)} → कारकांश {hi_sign(ext.karakamsa_sign_name)} में"
+                    if is_hi
+                    else f"Atmakaraka {ext.chara_karakas[0].planet} -> Karakamsa in {ext.karakamsa_sign_name}"
+                ),
+                language,
             )
             for r in karaka_res.scalars().all()
         )
@@ -232,7 +293,12 @@ class BPHSMatcherService:
                     upa_matches_raw.append(
                         _to_match(
                             r,
-                            f"{u_name} placed in House {u_pos.whole_sign_house} ({u_pos.sign_name})",
+                            (
+                                f"{u_name} उपग्रह भाव {u_pos.whole_sign_house} ({hi_sign(u_pos.sign_name)}) में"
+                                if is_hi
+                                else f"{u_name} placed in House {u_pos.whole_sign_house} ({u_pos.sign_name})"
+                            ),
+                            language,
                         )
                     )
                     break
@@ -250,7 +316,12 @@ class BPHSMatcherService:
         strength_matches = _dedup(
             _to_match(
                 r,
-                f"Strong Shadbala: {', '.join(strong_planets) or 'Balanced'} • Marakas: {', '.join(maraka_planets)}",
+                (
+                    f"बली षड्बल: {hi_planet_list(strong_planets)} • मारक: {hi_planet_list(maraka_planets)}"
+                    if is_hi
+                    else f"Strong Shadbala: {', '.join(strong_planets) or 'Balanced'} • Marakas: {', '.join(maraka_planets)}"
+                ),
+                language,
             )
             for r in strength_res.scalars().all()
         )
@@ -277,5 +348,5 @@ class BPHSMatcherService:
             strength_and_longevity_principles=strength_matches,
             total_rules_matched=total,
         )
-        dossier.direct_results = DirectResultsEngine.evaluate(raw_kundli, dossier)
+        dossier.direct_results = DirectResultsEngine.evaluate(raw_kundli, dossier, language=language)
         return dossier

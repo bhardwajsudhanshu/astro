@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Footer } from "@/components/Footer";
+import { LanguageProvider } from "@/components/LanguageProvider";
 import { Navbar } from "@/components/Navbar";
 import { getServerSessionUser } from "@/lib/serverAuth";
 
@@ -27,11 +28,16 @@ export default async function RootLayout({
   const user = await getServerSessionUser();
 
   return (
-    <html lang="en">
+    <html lang={user?.preferred_language ?? "en"}>
       <body className="flex min-h-screen flex-col bg-obsidian text-starlight antialiased">
-        <Navbar user={user} />
-        <main className="flex-1">{children}</main>
-        <Footer />
+        <LanguageProvider
+          initialLanguage={user?.preferred_language ?? "en"}
+          isAuthenticated={Boolean(user)}
+        >
+          <Navbar user={user} />
+          <main className="flex-1">{children}</main>
+          <Footer />
+        </LanguageProvider>
       </body>
     </html>
   );

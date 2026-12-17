@@ -24,6 +24,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.models import LanguageCode
 from app.schemas import (
     BPHSMatchedDossier,
     BPHSRuleMatch,
@@ -34,6 +35,7 @@ from app.schemas import (
     PlanetPosition,
     RawKundliData,
 )
+from app.services.hindi_pdf_builder import generate_hindi_kundli_pdf
 from app.services.kundli_narrative_bank import (
     ASCENDANT_REPORTS,
     PLANET_META,
@@ -70,6 +72,11 @@ PLANET_ABBR: dict[str, str] = {
     "Ketu": "Ke",
 }
 
+
+def _short_planet_label(tag: str) -> str:
+    """Abbreviate canonical planet names cleanly for compact PDF diagrams."""
+    return PLANET_ABBR.get(tag, tag)
+
 RASHI_SHORT: tuple[str, ...] = (
     "Ari", "Tau", "Gem", "Can", "Leo", "Vir",
     "Lib", "Sco", "Sag", "Cap", "Aqu", "Pis",
@@ -89,6 +96,7 @@ def _safe_text(value: object) -> str:
 def _resolve_fonts() -> tuple[str, str]:
     """Register Unicode TTF font for English + Devanagari script support."""
     candidates = [
+        Path(r"C:\Windows\Fonts\Nirmala.ttc"),
         Path(r"C:\Windows\Fonts\Nirmala.ttf"),
         Path(r"C:\Windows\Fonts\arial.ttf"),
         Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"),
@@ -99,7 +107,10 @@ def _resolve_fonts() -> tuple[str, str]:
             font_name = f"AstroUnicode_{path.stem}"
             if font_name not in pdfmetrics.getRegisteredFontNames():
                 try:
-                    pdfmetrics.registerFont(TTFont(font_name, str(path)))
+                    if path.suffix.lower() == ".ttc":
+                        pdfmetrics.registerFont(TTFont(font_name, str(path), subfontIndex=0))
+                    else:
+                        pdfmetrics.registerFont(TTFont(font_name, str(path)))
                 except Exception:
                     continue
             return font_name, font_name
@@ -292,7 +303,7 @@ class KundliPdfService:
             sx, sy = sign_pos[hno]
             d.add(String(sx, sy, str(house.sign_index), fontName=self.font_bold, fontSize=7.2 * scale_f, fillColor=INDIGO_DEEP, textAnchor="middle"))
             px, py = planet_pos[hno]
-            pl_list = house.planets_in_house
+            pl_list = [_short_planet_label(p) for p in house.planets_in_house]
             if pl_list:
                 lines = [" ".join(pl_list[i:i + 2]) for i in range(0, len(pl_list), 2)]
                 start_y = py + (len(lines) - 1) * 4.5 * scale_f
@@ -316,7 +327,13 @@ class KundliPdfService:
             10: (0, 1),                       5: (3, 1),
             9:  (0, 0), 8: (1, 0), 7: (2, 0), 6: (3, 0),
         }
-        sign_map = {ho.sign_index: ho for ho in chart.houses}
+        by_sign_planets: dict[int, list[str]] = {s_i: [] for s_i in range(1, 13)}
+        asc_signs: set[int] = set()
+        for ho in chart.houses:
+            by_sign_planets[ho.sign_index].extend(_short_planet_label(p) for p in ho.planets_in_house)
+            if ho.house_number == 1:
+                asc_signs.add(ho.sign_index)
+
         d.add(Rect(pad + cell, pad + cell, 2 * cell, 2 * cell, fillColor=CREAM_BOX, strokeColor=GOLD, strokeWidth=1.0))
         d.add(String(w / 2.0, pad + 2.05 * cell, title, fontName=self.font_bold, fontSize=8.0, fillColor=INDIGO_DEEP, textAnchor="middle"))
         d.add(String(w / 2.0, pad + 1.7 * cell, f"Lagna: {chart.ascendant_sign_name}", fontName=self.font_regular, fontSize=7.2, fillColor=SAFFRON_DARK, textAnchor="middle"))
@@ -324,13 +341,14 @@ class KundliPdfService:
         for sign_idx, (col, row) in grid_coords.items():
             cx = pad + col * cell
             cy = pad + row * cell
-            ho = sign_map.get(sign_idx)
+            occ = by_sign_planets.get(sign_idx, [])
+            is_asc_box = sign_idx in asc_signs or sign_idx == chart.ascendant_sign_index
             d.add(Rect(cx, cy, cell, cell, fillColor=CHART_BG, strokeColor=SAFFRON, strokeWidth=1.0))
             d.add(String(cx + 4, cy + cell - 10, f"{sign_idx} {RASHI_SHORT[sign_idx - 1]}", fontName=self.font_bold, fontSize=6.5, fillColor=INDIGO_DEEP))
-            if ho and ho.house_number == 1:
+            if is_asc_box:
                 d.add(String(cx + cell - 15, cy + cell - 10, "Asc", fontName=self.font_bold, fontSize=6.5, fillColor=SAFFRON_DARK))
-            if ho and ho.planets_in_house:
-                lines = [" ".join(ho.planets_in_house[i:i + 2]) for i in range(0, len(ho.planets_in_house), 2)]
+            if occ:
+                lines = [" ".join(occ[i:i + 2]) for i in range(0, len(occ), 2)]
                 for li, line in enumerate(lines[:3]):
                     d.add(String(cx + cell / 2.0, cy + cell - 21 - li * 8.5, line, fontName=self.font_bold, fontSize=6.8, fillColor=SLATE_TEXT, textAnchor="middle"))
         return d
@@ -349,7 +367,7 @@ class KundliPdfService:
         d.add(Polygon([x0, y1, x1, y1, x0, y0], fillColor=CHART_BG, strokeColor=SAFFRON, strokeWidth=1.2))
         d.add(Polygon([x1, y1, x1, y0, x0, y0], fillColor=CREAM_BOX, strokeColor=SAFFRON, strokeWidth=1.2))
 
-        sign_planets = {ho.sign_index: ho.planets_in_house for ho in chart.houses}
+        sign_planets = {ho.sign_index: [_short_planet_label(p) for p in ho.planets_in_house] for ho in chart.houses}
         top_sign = chart.ascendant_sign_index if chart.ascendant_sign_index in (4, 5) else 4
         bot_sign = 5 if top_sign == 4 else 4
 
@@ -414,8 +432,18 @@ class KundliPdfService:
         dossier: BPHSMatchedDossier,
         ai_interpretation: KundliAIInterpretation | None = None,
         chart_style: Literal["north", "south"] = "north",
+        language: LanguageCode = LanguageCode.EN,
     ) -> bytes:
         """Generate complete multi-section ~65-86 page branded Vedic + KP + BPHS Kundli PDF."""
+        if language == LanguageCode.HI:
+            return generate_hindi_kundli_pdf(
+                profile_name=profile_name,
+                birth_profile=birth_profile,
+                raw_kundli=raw_kundli,
+                dossier=dossier,
+                ai_interpretation=ai_interpretation,
+                chart_style=chart_style,
+            )
         local_dt = datetime.fromisoformat(raw_kundli.birth_datetime_local)
         dob_val = birth_profile.dob if birth_profile is not None else local_dt.date()
         tob_val = birth_profile.tob if birth_profile is not None else local_dt.time()
@@ -1376,8 +1404,8 @@ class KundliPdfService:
             story.append(Spacer(1, 8))
             story.append(self._p("Holistic Executive Jyotish Synthesis", "h2"))
             for hdr_lbl, txt in (
-                ("Personality & Core Path", ai_interpretation.personality_and_lagna),
-                ("Career & Financial Trajectory", ai_interpretation.career_and_finance),
+                ("Personality & Core Path", ai_interpretation.core_personality_and_lagna),
+                ("Career & Financial Trajectory", ai_interpretation.career_and_financial_growth),
                 ("Marriage & Relationships", ai_interpretation.marriage_and_relationships),
                 ("Health & Wellbeing", ai_interpretation.health_tendencies),
                 ("Current Dasha Forecast", ai_interpretation.active_dasha_forecast),

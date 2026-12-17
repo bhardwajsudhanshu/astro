@@ -1,24 +1,15 @@
 "use client";
 
-import type { ChartData, PlanetPosition } from "@/lib/types";
+import { useLanguage } from "@/components/LanguageProvider";
+import { tPlanetAbbr, tRashiShort, tSign } from "@/lib/i18n";
+import type { ChartData, LanguageCode, PlanetPosition } from "@/lib/types";
 
 interface KundliChartSvgProps {
   chart: ChartData;
   planets: Record<string, PlanetPosition>;
   styleMode: "north" | "south";
+  language?: LanguageCode;
 }
-
-const PLANET_ABBR: Record<string, string> = {
-  Sun: "Su",
-  Moon: "Mo",
-  Mars: "Ma",
-  Mercury: "Me",
-  Jupiter: "Ju",
-  Venus: "Ve",
-  Saturn: "Sa",
-  Rahu: "Ra",
-  Ketu: "Ke",
-};
 
 const NORTH_CENTERS: Record<number, { x: number; y: number }> = {
   1: { x: 180, y: 90 },
@@ -54,9 +45,13 @@ export function KundliChartSvg({
   chart,
   planets,
   styleMode,
+  language,
 }: KundliChartSvgProps) {
+  const { lang: ctxLang } = useLanguage();
+  const activeLang = language ?? ctxLang;
+
   const formatPlanet = (name: string) => {
-    const abbr = PLANET_ABBR[name] ?? name.slice(0, 2);
+    const abbr = tPlanetAbbr(name, activeLang);
     const p = planets[name];
     if (!p) return abbr;
     return `${abbr}${p.is_retrograde ? "*" : ""}${p.is_combust ? "^" : ""}`;
@@ -106,12 +101,14 @@ export function KundliChartSvg({
 
         {chart.houses.map((house) => {
           const pos = NORTH_CENTERS[house.house_number];
-          const planetLabels = house.planets_in_house.map(formatPlanet).join(" ");
+          const formatted = house.planets_in_house.map(formatPlanet);
+          const line1 = formatted.slice(0, 3).join(" ");
+          const line2 = formatted.slice(3, 6).join(" ");
           return (
             <g key={house.house_number}>
               <text
                 x={pos.x}
-                y={planetLabels ? pos.y - 8 : pos.y + 4}
+                y={formatted.length > 0 ? pos.y - 10 : pos.y + 4}
                 textAnchor="middle"
                 fill="#F3D98B"
                 fontSize="11"
@@ -119,16 +116,28 @@ export function KundliChartSvg({
               >
                 {house.sign_index}
               </text>
-              {planetLabels && (
+              {line1 && (
                 <text
                   x={pos.x}
-                  y={pos.y + 10}
+                  y={pos.y + 7}
                   textAnchor="middle"
                   fill="#F4F6FB"
-                  fontSize="11"
+                  fontSize="10.5"
                   fontWeight="600"
                 >
-                  {planetLabels}
+                  {line1}
+                </text>
+              )}
+              {line2 && (
+                <text
+                  x={pos.x}
+                  y={pos.y + 20}
+                  textAnchor="middle"
+                  fill="#F4F6FB"
+                  fontSize="10.5"
+                  fontWeight="600"
+                >
+                  {line2}
                 </text>
               )}
             </g>
@@ -138,7 +147,11 @@ export function KundliChartSvg({
     );
   }
 
-  const bySign = new Map(chart.houses.map((h) => [h.sign_index, h]));
+  const bySign = new Map<number, string[]>();
+  for (const h of chart.houses) {
+    const existing = bySign.get(h.sign_index) ?? [];
+    bySign.set(h.sign_index, [...existing, ...h.planets_in_house]);
+  }
 
   return (
     <svg
@@ -147,13 +160,13 @@ export function KundliChartSvg({
     >
       {Object.entries(SOUTH_COORDS).map(([signKey, { row, col }]) => {
         const signIdx = Number(signKey);
-        const house = bySign.get(signIdx);
+        const housePlanets = bySign.get(signIdx) ?? [];
         const isAsc = signIdx === chart.ascendant_sign_index;
         const x = col * 90;
         const y = row * 90;
-        const planetsLabel = (house?.planets_in_house ?? [])
-          .map(formatPlanet)
-          .join(" ");
+        const formatted = housePlanets.map(formatPlanet);
+        const line1 = formatted.slice(0, 3).join(" ");
+        const line2 = formatted.slice(3, 6).join(" ");
 
         return (
           <g key={signIdx}>
@@ -194,19 +207,31 @@ export function KundliChartSvg({
               fontSize="10"
               fontWeight="700"
             >
-              {(house?.sign_name ?? "").slice(0, 3)}
-              {isAsc ? " • Asc" : ""}
+              {tRashiShort(signIdx, activeLang)}
+              {isAsc ? (activeLang === "hi" ? " • लग्न" : " • Asc") : ""}
             </text>
-            {planetsLabel && (
+            {line1 && (
               <text
                 x={x + 45}
-                y={y + 52}
+                y={line2 ? y + 44 : y + 52}
                 textAnchor="middle"
                 fill="#F4F6FB"
-                fontSize="11"
+                fontSize="10.5"
                 fontWeight="600"
               >
-                {planetsLabel}
+                {line1}
+              </text>
+            )}
+            {line2 && (
+              <text
+                x={x + 45}
+                y={y + 60}
+                textAnchor="middle"
+                fill="#F4F6FB"
+                fontSize="10.5"
+                fontWeight="600"
+              >
+                {line2}
               </text>
             )}
           </g>
@@ -229,7 +254,7 @@ export function KundliChartSvg({
         fontSize="13"
         fontWeight="700"
       >
-        {chart.chart_type} Chart
+        {chart.chart_type} {activeLang === "hi" ? "चक्र" : "Chart"}
       </text>
       <text
         x="180"
@@ -238,7 +263,7 @@ export function KundliChartSvg({
         fill="#9EA5C4"
         fontSize="12"
       >
-        Lagna: {chart.ascendant_sign_name}
+        {activeLang === "hi" ? "लग्न" : "Lagna"}: {tSign(chart.ascendant_sign_name, activeLang)}
       </text>
     </svg>
   );
