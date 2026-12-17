@@ -69,7 +69,14 @@ export interface HousePlacement {
 }
 
 export interface ChartData {
-  chart_type: "D1" | "D9" | "BHAVA_CHALIT";
+  chart_type:
+    | "D1"
+    | "D9"
+    | "BHAVA_CHALIT"
+    | "MOON"
+    | "SUN"
+    | "KP"
+    | string;
   ascendant_sign_index: number;
   ascendant_sign_name: string;
   houses: HousePlacement[];
@@ -136,6 +143,56 @@ export interface BPHSRuleMatch {
   commentary_notes: string;
 }
 
+export interface LiveTransitPlanet {
+  planet: string;
+  transit_sign: string;
+  transit_sign_index: number;
+  formatted_degree: string;
+  is_vakri: boolean;
+  house_from_lagna: number;
+  house_from_moon: number;
+  bav_bindus?: number | null;
+  sav_bindus?: number | null;
+  transit_effect: string;
+}
+
+export interface DirectPlanetVerdict {
+  planet: string;
+  headline: string;
+  net_verdict: "Strong Positive" | "Positive" | "Mixed (Conditioned)" | "Challenging";
+  house_d1: number;
+  house_chalit: number;
+  sign_name: string;
+  navamsa_sign: string;
+  functional_role: string;
+  is_vakri: boolean;
+  is_combust: boolean;
+  avastha_summary: string;
+  shadbala_status: string;
+  ashtakvarga_summary: string;
+  conjunctions: string[];
+  incoming_aspects: string[];
+  outgoing_aspects: string[];
+  dasha_activation: string;
+  live_transit_summary: string;
+  cross_check_factors: string[];
+  positive_results: string[];
+  negative_results: string[];
+  remedy_action: string;
+  bphs_citations: string[];
+}
+
+export interface DirectResultsReport {
+  evaluated_at_utc: string;
+  executive_verdict: string;
+  lagna_and_chart_backbone: string[];
+  current_dasha_trigger_verdict: string;
+  live_transits: LiveTransitPlanet[];
+  planet_verdicts: DirectPlanetVerdict[];
+  top_guaranteed_strengths: string[];
+  top_critical_cautions: string[];
+}
+
 export interface BPHSMatchedDossier {
   lagna_and_functional_nature: BPHSRuleMatch[];
   bhava_lord_effects: BPHSRuleMatch[];
@@ -146,6 +203,7 @@ export interface BPHSMatchedDossier {
   upagraha_effects: BPHSRuleMatch[];
   strength_and_longevity_principles: BPHSRuleMatch[];
   total_rules_matched: number;
+  direct_results?: DirectResultsReport | null;
 }
 
 export interface BPHSExtendedData {
@@ -221,6 +279,268 @@ export interface BPHSExtendedData {
   };
 }
 
+export interface ComprehensiveKundliExtras {
+  panchang: {
+    tithi: string;
+    tithi_number: number;
+    paksha: string;
+    yog: string;
+    nakshatra: string;
+    nakshatra_pada: number;
+    karan: string;
+    vaara: string;
+    hindu_month: string;
+    sunrise: string;
+    sunset: string;
+    ayanamsa_dms: string;
+  };
+  avakahada: {
+    varna: string;
+    vashya: string;
+    yoni: string;
+    gan: string;
+    nadi: string;
+    sign: string;
+    sign_lord: string;
+    nakshatra: string;
+    nakshatra_lord: string;
+    charan: number;
+    yunja: string;
+    tatva: string;
+    name_alphabet: string;
+    paya: string;
+  };
+  ghat_chakra: {
+    month: string;
+    tithi: string;
+    day: string;
+    nakshatra: string;
+    yog: string;
+    karan: string;
+    prahar: string;
+  };
+  friendships: {
+    planets: string[];
+    permanent: Record<string, Record<string, string>>;
+    temporal: Record<string, Record<string, string>>;
+    composite: Record<string, Record<string, string>>;
+  };
+  favorability_cards: Array<{
+    planet: string;
+    sign: string;
+    nakshatra: string;
+    house: number;
+    dignity: string;
+    status: string;
+    score: number;
+  }>;
+  house_cusps_and_sandhi: Array<{
+    house: number;
+    madhya_sign: string;
+    madhya_deg_dms: string;
+    sandhi_sign: string;
+    sandhi_deg_dms: string;
+  }>;
+  midheaven_dms: string;
+  moon_chart: ChartData;
+  sun_chart: ChartData;
+  divisional_charts: Array<{
+    code: string;
+    name: string;
+    significance: string;
+    ascendant_sign_index: number;
+    ascendant_sign_name: string;
+    houses: HousePlacement[];
+  }>;
+  kp_system: {
+    ayanamsa_type: string;
+    ayanamsa_dms: string;
+    planets: Array<{
+      body: string;
+      is_retrograde: boolean;
+      sign: string;
+      full_deg_dms: string;
+      sign_lord: string;
+      house: number;
+      nakshatra: string;
+      nakshatra_lord: string;
+      charan: number;
+      sub_lord: string;
+      sub_sub_lord: string;
+    }>;
+    house_cusps: Array<{
+      house: number;
+      sign: string;
+      deg_dms: string;
+      sign_lord: string;
+      nakshatra: string;
+      nakshatra_lord: string;
+      sub_lord: string;
+      sub_sub_lord: string;
+    }>;
+    kp_chart: ChartData;
+  };
+  ashtakvarga: {
+    signs: string[];
+    bhinnashtakvarga: Record<
+      string,
+      {
+        planet: string;
+        significance: string;
+        contributors: string[];
+        rows: Record<string, number[]>;
+        totals_by_sign: number[];
+        total_bindus: number;
+      }
+    >;
+    sarvashtakvarga_rows: Record<string, number[]>;
+    sarvashtakvarga_totals: number[];
+    grand_total: number;
+  };
+  current_dasha: {
+    mahadasha: string;
+    mahadasha_start: string;
+    mahadasha_end: string;
+    antardasha: string;
+    antardasha_start: string;
+    antardasha_end: string;
+    pratyantardasha: string;
+    pratyantardasha_start: string;
+    pratyantardasha_end: string;
+    sookshma_dasha: string;
+    sookshma_start: string;
+    sookshma_end: string;
+    sookshma_periods: Array<{
+      lord: string;
+      start_date: string;
+      end_date: string;
+      duration_days: number;
+    }>;
+  };
+  yogini_dasha: Array<{
+    yogini: string;
+    planet_lord: string;
+    years: number;
+    start_date: string;
+    end_date: string;
+    is_current: boolean;
+    antardashas: Array<{
+      lord: string;
+      start_date: string;
+      end_date: string;
+      duration_days: number;
+    }>;
+  }>;
+  chara_dasha: Array<{
+    sign: string;
+    sign_number: number;
+    years: number;
+    start_date: string;
+    end_date: string;
+    is_current: boolean;
+    antardashas: Array<{
+      lord: string;
+      start_date: string;
+      end_date: string;
+      duration_days: number;
+    }>;
+  }>;
+  kaalsarp_dosha: {
+    is_present: boolean;
+    kaalsarp_name?: string | null;
+    direction?: string | null;
+    intensity?: string | null;
+    summary: string;
+    impact_analysis: string[];
+    remedies: string[];
+  };
+  manglik_dosha: {
+    is_manglik: boolean;
+    severity: string;
+    total_percentage: number;
+    based_on_house: string[];
+    based_on_aspects: string[];
+    cancellations: string[];
+    summary: string;
+    remedies: string[];
+  };
+  pitra_dosha: {
+    is_present: boolean;
+    indicators: string[];
+    summary: string;
+    remedies: string[];
+  };
+  sade_sati: {
+    is_present_now: boolean;
+    current_phase?: string | null;
+    consideration_date: string;
+    natal_moon_sign: string;
+    current_saturn_sign: string;
+    current_saturn_retrograde: boolean;
+    dhaiya_status: string;
+    events: Array<{
+      moon_sign: string;
+      saturn_sign: string;
+      saturn_retrograde: boolean;
+      phase: string;
+      phase_type: string;
+      date: string;
+      summary: string;
+    }>;
+    remedies: string[];
+  };
+  gemstones: Array<{
+    category: string;
+    stone_name: string;
+    planet: string;
+    house_ruled: string;
+    rationale: string;
+    substitutes: string;
+    finger: string;
+    weight_carats: string;
+    day: string;
+    deity: string;
+    metal: string;
+    mantra: string;
+    caution: string;
+  }>;
+  rudraksha: {
+    mukhi: number;
+    title: string;
+    ruling_deity: string;
+    ruling_planet: string;
+    mantra: string;
+    benefits: string;
+  };
+  numerology: {
+    radical_number: number;
+    destiny_number: number;
+    name_number: number;
+    radical_ruler: string;
+    friendly_numbers: number[];
+    neutral_numbers: number[];
+    evil_numbers: number[];
+    favourable_days: string[];
+    favourable_stone: string;
+    favourable_god: string;
+    favourable_color: string;
+    favourable_mantra: string;
+    vastu_direction: string;
+    personality_summary: string;
+  };
+  varshaphal_5_years: Array<{
+    year_number: number;
+    age: number;
+    solar_return_date: string;
+    varsha_lagna: string;
+    muntha_sign: string;
+    muntha_house: number;
+    year_lord: string;
+    key_theme: string;
+    prediction: string;
+  }>;
+}
+
 export interface RawKundliData {
   ayanamsa_type: "LAHIRI";
   ayanamsa_value: number;
@@ -239,6 +559,8 @@ export interface RawKundliData {
   vimshottari_dasha: DashaTimeline;
   yogas: YogaDetectionResult[];
   bphs_extended?: BPHSExtendedData | null;
+  comprehensive_extras?: ComprehensiveKundliExtras | null;
+  direct_results?: DirectResultsReport | null;
 }
 
 export interface RemedyItem {

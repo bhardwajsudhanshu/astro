@@ -1,0 +1,232 @@
+"use client";
+
+import type { DirectResultsReport } from "@/lib/types";
+
+interface DirectResultsPanelProps {
+  report: DirectResultsReport | null | undefined;
+}
+
+export function DirectResultsPanel({ report }: DirectResultsPanelProps) {
+  if (!report) {
+    return (
+      <div className="glass-card rounded-2xl p-6 text-sm text-mutedSlate">
+        Direct Final Results are loading or need recalculation. Click{" "}
+        <strong className="text-goldSoft">Regenerate</strong> or refresh the tab to
+        evaluate all cross-checked planetary outcomes against live Gochar &amp; BPHS rules.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Executive Definitive Verdict */}
+      <div className="glass-card rounded-2xl border border-gold/40 p-6">
+        <div className="text-xs font-bold uppercase tracking-wider text-gold">
+          Cross-Checked Phaladesh — Final Direct Results
+        </div>
+        <p className="mt-2 text-sm leading-relaxed text-starlight">
+          {report.executive_verdict}
+        </p>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-white/10 bg-obsidian/60 p-4 text-xs">
+            <h4 className="mb-2 font-bold text-goldSoft">
+              Lagna, Latitude/Longitude &amp; Chart Backbone
+            </h4>
+            <ul className="space-y-1.5 text-starlight/85">
+              {report.lagna_and_chart_backbone.map((line) => (
+                <li key={line}>• {line}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-gold/25 bg-gold/5 p-4 text-xs">
+            <h4 className="mb-2 font-bold text-goldSoft">
+              Active Dasha Delivery Status (Today)
+            </h4>
+            <p className="leading-relaxed text-starlight/90">
+              {report.current_dasha_trigger_verdict}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Top Guaranteed Strengths vs Direct Cautions */}
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="glass-card rounded-2xl border border-emerald-500/30 p-5 text-xs">
+          <h3 className="mb-3 text-sm font-bold text-emerald-300">
+            ✓ Direct Guaranteed Strengths
+          </h3>
+          <ul className="space-y-2 text-starlight/90">
+            {report.top_guaranteed_strengths.map((s) => (
+              <li key={s} className="rounded-lg bg-emerald-500/5 p-2.5">
+                {s}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="glass-card rounded-2xl border border-rose-500/30 p-5 text-xs">
+          <h3 className="mb-3 text-sm font-bold text-rose-300">
+            ! Direct Cautions &amp; Restrictions
+          </h3>
+          <ul className="space-y-2 text-starlight/90">
+            {report.top_critical_cautions.map((c) => (
+              <li key={c} className="rounded-lg bg-rose-500/5 p-2.5">
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Live Sky Gochar (Today's Planetary Transits) */}
+      <div className="glass-card overflow-x-auto rounded-2xl p-5">
+        <h3 className="mb-1 text-sm font-bold text-goldSoft">
+          Live Sky Gochar — Where Planets Reside Today vs Your Natal Chart
+        </h3>
+        <p className="mb-3 text-xs text-mutedSlate">
+          Real-time Swiss Ephemeris Lahiri sidereal positions evaluated against your Natal Lagna, Natal Moon &amp; Bhinnashtakvarga bindus.
+        </p>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-gold/20 text-goldSoft">
+              <th className="py-2">Planet</th>
+              <th>Transit Sign &amp; Deg</th>
+              <th>Motion</th>
+              <th>From Lagna</th>
+              <th>From Moon</th>
+              <th>BAV</th>
+              <th>Direct Transit Effect</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {report.live_transits.map((t) => (
+              <tr key={t.planet}>
+                <td className="py-2 font-semibold">{t.planet}</td>
+                <td>
+                  {t.transit_sign} {t.formatted_degree}
+                </td>
+                <td className={t.is_vakri ? "text-amber-300" : "text-mutedSlate"}>
+                  {t.is_vakri ? "Vakri" : "Direct"}
+                </td>
+                <td>H{t.house_from_lagna}</td>
+                <td>H{t.house_from_moon}</td>
+                <td>{t.bav_bindus ?? "-"}</td>
+                <td
+                  className={
+                    t.transit_effect.startsWith("FAVORABLE")
+                      ? "font-medium text-emerald-300"
+                      : t.transit_effect.startsWith("TESTING")
+                        ? "text-amber-300"
+                        : "text-sky-300"
+                  }
+                >
+                  {t.transit_effect}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Detailed Per-Planet Cross-Checked Direct Results */}
+      <div className="space-y-4">
+        <h3 className="text-base font-bold text-goldSoft">
+          Per-Planet Definitive Verdicts (Cross-Checked: Vakri, Yuti, Drishti, Shadbala, D9 &amp; BPHS)
+        </h3>
+        {report.planet_verdicts.map((pv) => {
+          const verdictColor =
+            pv.net_verdict === "Strong Positive"
+              ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+              : pv.net_verdict === "Positive"
+                ? "border-nebulaTeal/50 bg-nebulaTeal/15 text-nebulaTeal"
+                : pv.net_verdict === "Mixed (Conditioned)"
+                  ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
+                  : "border-rose-400/50 bg-rose-500/15 text-rose-200";
+          return (
+            <div
+              key={pv.planet}
+              className="glass-card space-y-3 rounded-2xl p-5 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <div>
+                  <h4 className="text-sm font-bold text-goldSoft">{pv.headline}</h4>
+                  <p className="mt-0.5 text-[11px] text-mutedSlate">
+                    {pv.functional_role} • D9 {pv.navamsa_sign} • {pv.avastha_summary} •{" "}
+                    {pv.shadbala_status} • {pv.ashtakvarga_summary}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full border px-3 py-1 text-[11px] font-bold uppercase ${verdictColor}`}
+                >
+                  {pv.net_verdict}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span className="rounded-lg bg-obsidian/70 px-2.5 py-1 text-starlight/85">
+                  Motion: <strong>{pv.is_vakri ? "Vakri (Retrograde)" : "Margi (Direct)"}</strong>
+                  {pv.is_combust ? " • Combust" : ""}
+                </span>
+                <span className="rounded-lg bg-obsidian/70 px-2.5 py-1 text-starlight/85">
+                  Conjunction: <strong>{pv.conjunctions.join(", ") || "Solo"}</strong>
+                </span>
+                <span className="rounded-lg bg-obsidian/70 px-2.5 py-1 text-starlight/85">
+                  Incoming Aspects:{" "}
+                  <strong>{pv.incoming_aspects.join("; ")}</strong>
+                </span>
+              </div>
+
+              {pv.cross_check_factors.length > 0 && (
+                <div className="rounded-xl bg-obsidian/50 p-3 text-[11px] text-mutedSlate">
+                  <strong className="text-starlight">Rulebook Cross-Checks Applied:</strong>{" "}
+                  {pv.cross_check_factors.join(" ")}
+                </div>
+              )}
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5">
+                  <div className="mb-1.5 font-bold text-emerald-300">
+                    Direct Positive Results
+                  </div>
+                  <ul className="space-y-1.5 leading-relaxed text-starlight/90">
+                    {pv.positive_results.map((pr) => (
+                      <li key={pr}>+ {pr}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-3.5">
+                  <div className="mb-1.5 font-bold text-rose-300">
+                    Direct Negative Results / Cautions
+                  </div>
+                  <ul className="space-y-1.5 leading-relaxed text-starlight/90">
+                    {pv.negative_results.map((nr) => (
+                      <li key={nr}>- {nr}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-[11px]">
+                <span className="text-nebulaTeal">
+                  <strong>Dasha &amp; Transit:</strong> {pv.dasha_activation} |{" "}
+                  {pv.live_transit_summary}
+                </span>
+              </div>
+              <p className="text-[11px] text-goldSoft">
+                <strong>Direct Remedy:</strong> {pv.remedy_action}
+              </p>
+              {pv.bphs_citations.length > 0 && (
+                <p className="text-[11px] text-mutedSlate">
+                  <strong>BPHS Citation:</strong> {pv.bphs_citations[0]}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import BPHSRule
 from app.schemas import BPHSMatchedDossier, BPHSRuleMatch, RawKundliData
+from app.services.direct_results_engine import DirectResultsEngine
 
 
 def _to_match(rule: BPHSRule, reason: str) -> BPHSRuleMatch:
@@ -265,7 +266,7 @@ class BPHSMatcherService:
             + len(strength_matches)
         )
 
-        return BPHSMatchedDossier(
+        dossier = BPHSMatchedDossier(
             lagna_and_functional_nature=lagna_matches,
             bhava_lord_effects=bhava_lord_matches,
             house_by_house_effects=house_by_house_matches,
@@ -276,3 +277,5 @@ class BPHSMatcherService:
             strength_and_longevity_principles=strength_matches,
             total_rules_matched=total,
         )
+        dossier.direct_results = DirectResultsEngine.evaluate(raw_kundli, dossier)
+        return dossier

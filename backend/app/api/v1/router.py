@@ -8,6 +8,7 @@ from app.api.v1 import (
     auth,
     chat,
     kundli,
+    locations,
     numerology,
     palmistry,
     payments,
@@ -16,6 +17,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(locations.router)
 api_router.include_router(profiles.router)
 api_router.include_router(kundli.router)
 api_router.include_router(palmistry.router)

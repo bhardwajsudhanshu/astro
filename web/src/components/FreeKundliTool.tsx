@@ -7,11 +7,25 @@ import {
   CityLocation,
   CityLocationPicker,
 } from "@/components/CityLocationPicker";
+import {
+  ComprehensiveKundliTabs,
+  ComprehensiveTabKey,
+} from "@/components/ComprehensiveKundliTabs";
+import { DirectResultsPanel } from "@/components/DirectResultsPanel";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
 import { apiFetch } from "@/lib/api";
 import type { RawKundliData } from "@/lib/types";
 
-type ResultTab = "chart" | "planets" | "dasha" | "yogas";
+type ResultTab =
+  | "chart"
+  | "direct_results"
+  | "panchang"
+  | "planets"
+  | "kp_ashtak"
+  | "dasha"
+  | "dashas_adv"
+  | "yogas"
+  | "doshas_remedies";
 
 export function FreeKundliTool() {
   const [dob, setDob] = useState("1995-08-15");
@@ -188,9 +202,14 @@ export function FreeKundliTool() {
               {(
                 [
                   ["chart", "Kundli Chart"],
+                  ["direct_results", "Final Direct Results ★"],
+                  ["panchang", "Panchang, Vargas & Maitri"],
                   ["planets", "Planetary Table"],
-                  ["dasha", "120-Yr Vimshottari Dasha"],
+                  ["kp_ashtak", "KP & Ashtakvarga"],
+                  ["dasha", "120-Yr Vimshottari"],
+                  ["dashas_adv", "Yogini, Chara & 5-Yr"],
                   ["yogas", "Yogas & Doshas"],
+                  ["doshas_remedies", "Sade Sati, Manglik & Gems"],
                 ] as [ResultTab, string][]
               ).map(([key, label]) => (
                 <button
@@ -388,6 +407,21 @@ export function FreeKundliTool() {
                 );
               })}
             </div>
+          )}
+
+          {resultTab === "direct_results" && (
+            <DirectResultsPanel report={data.direct_results} />
+          )}
+
+          {(resultTab === "panchang" ||
+            resultTab === "kp_ashtak" ||
+            resultTab === "dashas_adv" ||
+            resultTab === "doshas_remedies") && (
+            <ComprehensiveKundliTabs
+              tab={resultTab as ComprehensiveTabKey}
+              raw={data}
+              styleMode={styleMode}
+            />
           )}
 
           {resultTab === "yogas" && (

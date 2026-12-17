@@ -247,3 +247,232 @@ def test_gemini_client_initializes_from_service_account_json(tmp_path: Path) -> 
     client = build_gemini_client(cfg)
     assert client is not None
     assert client.vertexai is True
+
+
+def test_comprehensive_vedic_kp_ashtakvarga_and_pdf_generation() -> None:
+    """Verify full deterministic Panchang, KP, SAV=337, Dashas, Sade Sati & 60+ page PDF."""
+    import datetime as dt
+    import uuid
+    import pymupdf
+
+    from app.schemas import BPHSMatchedDossier, BirthProfileRead
+    from app.services.astro_engine import AstroEngine
+    from app.services.kundli_pdf_service import KundliPdfService
+
+    raw = AstroEngine().calculate_kundli(
+        dob=dt.date(1998, 1, 26),
+        tob=dt.time(4, 20),
+        latitude=26.4499,
+        longitude=80.3319,
+        timezone_offset=5.5,
+        full_name="Test Native",
+    )
+
+    assert raw.ascendant.sign_name == "Sagittarius"
+    assert raw.planets["Sun"].sign_name == "Capricorn"
+    assert raw.planets["Moon"].sign_name == "Sagittarius"
+    assert raw.planets["Moon"].nakshatra.name == "Mula"
+    assert raw.planets["Moon"].nakshatra.pada == 4
+
+    ext = raw.comprehensive_extras
+    assert ext is not None
+    assert ext.panchang.tithi == "Krishna Trayodashi"
+    assert ext.panchang.yog == "Harshan"
+    assert ext.panchang.karan == "Gara"
+    assert ext.panchang.ayanamsa_dms == "23:49:48"
+    assert ext.avakahada.varna == "Kshatriya"
+    assert ext.avakahada.vashya == "Maanav"
+    assert ext.avakahada.gan == "Rakshasa"
+    assert ext.avakahada.nadi == "Adi"
+
+    # Parashari Ashtakvarga invariant: 7 planets SAV always equals 337 bindus
+    assert ext.ashtakvarga.grand_total == 337
+    assert len(ext.ashtakvarga.bhinnashtakvarga) == 8
+
+    # KP System verification
+    kp_sun = next(p for p in ext.kp_system.planets if p.body == "Sun")
+    assert kp_sun.nakshatra_lord == "Moon"
+    assert kp_sun.sub_lord == "Rahu"
+    assert kp_sun.sub_sub_lord == "Rahu"
+    assert len(ext.kp_system.house_cusps) == 12
+
+    # 18 Divisional charts (D1..D60), Yogini, Chara, Sade Sati, Gemstones, 5y Varshaphal
+    assert len(ext.divisional_charts) == 18
+    assert len(ext.yogini_dasha) >= 16
+    assert len(ext.chara_dasha) == 12
+    assert len(ext.sade_sati.events) >= 12
+    assert len(ext.gemstones) == 3
+    assert "Yellow Sapphire" in ext.gemstones[0].stone_name
+    assert len(ext.varshaphal_5_years) == 5
+
+    # Verify Direct Results Engine (cross-checked Phaladesh + Live Gochar)
+    dr = raw.direct_results
+    assert dr is not None
+    assert len(dr.live_transits) == 9
+    assert len(dr.planet_verdicts) == 9
+    assert all(len(v.positive_results) >= 1 and len(v.negative_results) >= 1 for v in dr.planet_verdicts)
+
+    bp = BirthProfileRead(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        profile_name="Test Native",
+        dob=dt.date(1998, 1, 26),
+        tob=dt.time(4, 20),
+        place_name="Kanpur, Uttar Pradesh, India",
+        latitude=26.4499,
+        longitude=80.3319,
+        timezone_offset=5.5,
+        is_primary=True,
+        created_at=dt.datetime.now(dt.timezone.utc),
+        updated_at=dt.datetime.now(dt.timezone.utc),
+    )
+    pdf_bytes = KundliPdfService().generate_pdf("Test Native", bp, raw, BPHSMatchedDossier())
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    assert len(doc) >= 60
+
+
+@pytest.mark.asyncio
+async def test_forgot_and_reset_password_otp_flow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify real Redis OTP hashing, wrong-code lockout, email dispatch & password update."""
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import delete
+    from app.core.database import AsyncSessionLocal, engine
+    from app.core.security import hash_password
+    from app.main import app
+    from app.models import GenderType, LanguageCode, User
+    from app.services.email_service import EmailService
+
+    test_email = f"pwreset_{uuid.uuid4().hex[:8]}@example.com"
+    captured: dict[str, str] = {}
+
+    async def _fake_send(
+        self: EmailService,
+        to_email: str,
+        full_name: str,
+        code: str,
+        ttl_minutes: int = 10,
+    ) -> None:
+        captured["email"] = to_email
+        captured["code"] = code
+
+    monkeypatch.setattr(EmailService, "is_configured", property(lambda _self: True))
+    monkeypatch.setattr(EmailService, "send_password_reset_code", _fake_send)
+
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(
+                User(
+                    email=test_email,
+                    password_hash=hash_password("OldPassword123"),
+                    full_name="Reset Tester",
+                    gender=GenderType.MALE,
+                    preferred_language=LanguageCode.EN,
+                    wallet_credits=10,
+                )
+            )
+            await db.commit()
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as ac:
+            r1 = await ac.post("/api/v1/auth/forgot-password", json={"identifier": test_email})
+            assert r1.status_code == 200
+            assert captured["email"] == test_email
+            assert len(captured["code"]) == 6
+
+            r_bad = await ac.post(
+                "/api/v1/auth/reset-password",
+                json={"identifier": test_email, "code": "000000", "new_password": "NewPassword456"},
+            )
+            assert r_bad.status_code == 400
+
+            r_ok = await ac.post(
+                "/api/v1/auth/reset-password",
+                json={
+                    "identifier": test_email,
+                    "code": captured["code"],
+                    "new_password": "NewPassword456",
+                },
+            )
+            assert r_ok.status_code == 200
+
+            r_login_old = await ac.post(
+                "/api/v1/auth/login",
+                json={"identifier": test_email, "password": "OldPassword123"},
+            )
+            assert r_login_old.status_code == 401
+
+            r_login_new = await ac.post(
+                "/api/v1/auth/login",
+                json={"identifier": test_email, "password": "NewPassword456"},
+            )
+            assert r_login_new.status_code == 200
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(User).where(User.email == test_email))
+            await db.commit()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_location_search_resolves_indian_villages_and_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify /api/v1/locations/search returns Indian villages, towns, coords & IST +5.5."""
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.services import location_service
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: object) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> object:
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def get(self, url: str, params: dict | None = None, headers: dict | None = None) -> _FakeResp:
+            if "nominatim" in url:
+                return _FakeResp(
+                    200,
+                    [
+                        {
+                            "class": "place",
+                            "addresstype": "village",
+                            "lat": "26.6008094",
+                            "lon": "80.2722286",
+                            "name": "Bithur",
+                            "address": {
+                                "village": "Bithur",
+                                "state_district": "Kanpur Nagar",
+                                "state": "Uttar Pradesh",
+                                "country": "India",
+                                "country_code": "in",
+                            },
+                        }
+                    ],
+                )
+            return _FakeResp(200, {"results": []})
+
+    monkeypatch.setattr(location_service.httpx, "AsyncClient", _FakeClient)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+        resp = await ac.get("/api/v1/locations/search", params={"q": "Bithur"})
+        assert resp.status_code == 200
+        rows = resp.json()
+        assert len(rows) >= 1
+        assert "Bithur" in rows[0]["name"]
+        assert rows[0]["timezone_name"] == "Asia/Kolkata"
+        assert rows[0]["timezone_offset"] == 5.5

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime
 from html import escape
 from pathlib import Path
 from typing import Literal
@@ -408,13 +409,21 @@ class KundliPdfService:
     def generate_pdf(
         self,
         profile_name: str,
-        birth_profile: BirthProfileRead,
+        birth_profile: BirthProfileRead | None,
         raw_kundli: RawKundliData,
         dossier: BPHSMatchedDossier,
         ai_interpretation: KundliAIInterpretation | None = None,
         chart_style: Literal["north", "south"] = "north",
     ) -> bytes:
         """Generate complete multi-section ~65-86 page branded Vedic + KP + BPHS Kundli PDF."""
+        local_dt = datetime.fromisoformat(raw_kundli.birth_datetime_local)
+        dob_val = birth_profile.dob if birth_profile is not None else local_dt.date()
+        tob_val = birth_profile.tob if birth_profile is not None else local_dt.time()
+        place_val = birth_profile.place_name if birth_profile is not None else "Coordinates Only"
+        lat_val = birth_profile.latitude if birth_profile is not None else raw_kundli.latitude
+        lon_val = birth_profile.longitude if birth_profile is not None else raw_kundli.longitude
+        tz_val = birth_profile.timezone_offset if birth_profile is not None else raw_kundli.timezone_offset
+
         buf = io.BytesIO()
         doc = SimpleDocTemplate(
             buf,
@@ -468,9 +477,9 @@ class KundliPdfService:
 
         cover_meta = [
             ["Native Name", profile_name, "Lagna (Ascendant)", f"{raw_kundli.ascendant.sign_name} ({raw_kundli.ascendant.formatted_degree})"],
-            ["Date of Birth", birth_profile.dob.strftime("%d/%m/%Y"), "Rashi (Moon Sign)", f"{raw_kundli.planets['Moon'].sign_name} ({raw_kundli.planets['Moon'].nakshatra.name}-{raw_kundli.planets['Moon'].nakshatra.pada})"],
-            ["Time of Birth", birth_profile.tob.strftime("%H:%M:%S"), "Active Vimshottari", f"{raw_kundli.vimshottari_dasha.current_active.mahadasha} MD / {raw_kundli.vimshottari_dasha.current_active.antardasha} AD"],
-            ["Place of Birth", birth_profile.place_name, "Matched BPHS Rules", f"{dossier.total_rules_matched} Rules (BPHS Vol. 1)"],
+            ["Date of Birth", dob_val.strftime("%d/%m/%Y"), "Rashi (Moon Sign)", f"{raw_kundli.planets['Moon'].sign_name} ({raw_kundli.planets['Moon'].nakshatra.name}-{raw_kundli.planets['Moon'].nakshatra.pada})"],
+            ["Time of Birth", tob_val.strftime("%H:%M:%S"), "Active Vimshottari", f"{raw_kundli.vimshottari_dasha.current_active.mahadasha} MD / {raw_kundli.vimshottari_dasha.current_active.antardasha} AD"],
+            ["Place of Birth", place_val, "Matched BPHS Rules", f"{dossier.total_rules_matched} Rules (BPHS Vol. 1)"],
         ]
         story.append(self._styled_table(None, cover_meta, [95, 145, 95, 145], pad_v=6))
         story.append(PageBreak())
@@ -479,16 +488,16 @@ class KundliPdfService:
         story.append(self._section_banner("Basic Birth, Panchang & Astrological Details"))
         story.append(Spacer(1, 10))
         if ext is not None:
-            lat_dms = f"{int(abs(birth_profile.latitude))} {'N' if birth_profile.latitude >= 0 else 'S'} {int((abs(birth_profile.latitude)%1)*60)}"
-            lon_dms = f"{int(abs(birth_profile.longitude))} {'E' if birth_profile.longitude >= 0 else 'W'} {int((abs(birth_profile.longitude)%1)*60)}"
-            tz_sign = "+" if birth_profile.timezone_offset >= 0 else "-"
-            tz_abs = abs(birth_profile.timezone_offset)
+            lat_dms = f"{int(abs(lat_val))} {'N' if lat_val >= 0 else 'S'} {int((abs(lat_val)%1)*60)}"
+            lon_dms = f"{int(abs(lon_val))} {'E' if lon_val >= 0 else 'W'} {int((abs(lon_val)%1)*60)}"
+            tz_sign = "+" if tz_val >= 0 else "-"
+            tz_abs = abs(tz_val)
             tz_str = f"{tz_sign}{int(tz_abs):02d}:{int(round((tz_abs%1)*60)):02d}"
 
             basic_rows = [
-                ["Date of Birth", birth_profile.dob.strftime("%d/%m/%Y")],
-                ["Time of Birth", birth_profile.tob.strftime("%H:%M")],
-                ["Place of Birth", birth_profile.place_name],
+                ["Date of Birth", dob_val.strftime("%d/%m/%Y")],
+                ["Time of Birth", tob_val.strftime("%H:%M")],
+                ["Place of Birth", place_val],
                 ["Latitude", lat_dms],
                 ["Longitude", lon_dms],
                 ["Timezone", tz_str],
@@ -1112,7 +1121,7 @@ class KundliPdfService:
                 None,
                 [
                     ["Your Name", profile_name],
-                    ["Date of Birth", birth_profile.dob.strftime("%d-%m-%Y")],
+                    ["Date of Birth", dob_val.strftime("%d-%m-%Y")],
                     ["Radical Number & Ruler", f"{num.radical_number} ({num.radical_ruler})"],
                     ["Friendly / Neutral / Evil Numbers", f"Friendly: {', '.join(map(str, num.friendly_numbers))} | Neutral: {', '.join(map(str, num.neutral_numbers))} | Caution: {', '.join(map(str, num.evil_numbers))}"],
                     ["Favourable Days", ", ".join(num.favourable_days)],
@@ -1263,6 +1272,76 @@ class KundliPdfService:
                     story.append(self._p(f"• {cite}", "small"))
             story.append(Spacer(1, 6))
         story.append(PageBreak())
+
+        # DIRECT FINAL RESULTS (CROSS-CHECKED PHALADESH — DEFINITIVE OUTCOMES)
+        direct = dossier.direct_results or raw_kundli.direct_results
+        if direct is not None:
+            story.append(self._section_banner("Final Direct Results (Cross-Checked Phaladesh — No Possibilities, Direct Outcomes)"))
+            story.append(Spacer(1, 8))
+            story.append(self._quote_box(direct.executive_verdict, "Executive Definitive Chart Verdict"))
+            story.append(Spacer(1, 8))
+            story.append(self._p("Chart Backbone & Coordinate Anchor", "h3"))
+            for b_line in direct.lagna_and_chart_backbone:
+                story.append(self._p(f"• {b_line}", "small"))
+            story.append(Spacer(1, 6))
+            story.append(self._quote_box(direct.current_dasha_trigger_verdict, "Active Dasha Delivery Status"))
+            story.append(Spacer(1, 8))
+
+            story.append(self._p("Live Sky Gochar (Current Planetary Transits vs Natal Chart)", "h2"))
+            tr_rows = [
+                [
+                    t.planet,
+                    t.transit_sign,
+                    t.formatted_degree,
+                    "Vakri" if t.is_vakri else "Direct",
+                    f"H{t.house_from_lagna}",
+                    f"H{t.house_from_moon}",
+                    str(t.bav_bindus) if t.bav_bindus is not None else "-",
+                    t.transit_effect,
+                ]
+                for t in direct.live_transits
+            ]
+            story.append(self._styled_table(
+                ["Planet", "Sign", "Deg.", "Motion", "vs Lagna", "vs Moon", "BAV", "Live Gochar Result"],
+                tr_rows, [48, 56, 46, 36, 42, 42, 28, 182], pad_v=3,
+            ))
+            story.append(Spacer(1, 8))
+            story.append(Table([[
+                [self._p("Guaranteed Positive Pillars", "h3")] + [self._p(f"✓ {x}", "small") for x in direct.top_guaranteed_strengths],
+                [self._p("Direct Cautions & Restrictions", "h3")] + [self._p(f"• {x}", "small") for x in direct.top_critical_cautions],
+            ]], colWidths=[240, 240], style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOX", (0, 0), (-1, -1), 0.7, BORDER_SOFT), ("BACKGROUND", (0, 0), (-1, -1), CREAM_BOX), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)])))
+            story.append(PageBreak())
+
+            for idx_v, pv in enumerate(direct.planet_verdicts):
+                if idx_v % 2 == 0:
+                    story.append(self._section_banner("Planetary Direct Final Results (Cross-Checked: Vakri, Yuti, Drishti, Avastha & BPHS)"))
+                    story.append(Spacer(1, 6))
+                v_badge = (
+                    f"<b>{_safe_text(pv.headline)}</b><br/>"
+                    f"<font size='7.5'>{_safe_text(pv.functional_role)} | {_safe_text(pv.avastha_summary)} | "
+                    f"{_safe_text(pv.shadbala_status)} | {_safe_text(pv.ashtakvarga_summary)}</font>"
+                )
+                story.append(Table([[Paragraph(v_badge, self.styles["small"])]], colWidths=[480], style=TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1), GREEN_TINT if "Positive" in pv.net_verdict else (GOLD_LIGHT if "Mixed" in pv.net_verdict else RED_TINT)),
+                    ("BOX", (0, 0), (-1, -1), 0.8, SAFFRON),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ])))
+                story.append(Spacer(1, 4))
+                story.append(self._p(f"Cross-Checks: {' | '.join(pv.cross_check_factors[:4])}", "small"))
+                story.append(self._p(f"Conjunctions: {', '.join(pv.conjunctions) or 'Solo'}  |  Incoming Aspects: {'; '.join(pv.incoming_aspects[:3])}  |  {pv.dasha_activation}", "small"))
+                story.append(self._p(f"Live Transit: {pv.live_transit_summary}", "small"))
+                for pr in pv.positive_results:
+                    story.append(self._p(f"+ DIRECT POSITIVE: {pr}", "small"))
+                for nr in pv.negative_results:
+                    story.append(self._p(f"- DIRECT NEGATIVE / CAUTION: {nr}", "small"))
+                story.append(self._p(f"Actionable Remedy: {pv.remedy_action}", "small_bold"))
+                if pv.bphs_citations:
+                    story.append(self._p(f"BPHS Citation: {pv.bphs_citations[0]}", "small"))
+                story.append(Spacer(1, 8))
+                if idx_v % 2 == 1 or idx_v == len(direct.planet_verdicts) - 1:
+                    story.append(PageBreak())
 
         story.append(self._section_banner(f"Brihat Parashara Hora Shastra (BPHS Vol. 1) Scriptural Dossier ({dossier.total_rules_matched} Matched Rules)"))
         story.append(Spacer(1, 8))

@@ -22,6 +22,11 @@ import {
   CityLocation,
   CityLocationPicker,
 } from "@/components/CityLocationPicker";
+import {
+  ComprehensiveKundliTabs,
+  ComprehensiveTabKey,
+} from "@/components/ComprehensiveKundliTabs";
+import { DirectResultsPanel } from "@/components/DirectResultsPanel";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
 import { RazorpayCheckoutModal } from "@/components/RazorpayCheckoutModal";
 import {
@@ -53,7 +58,17 @@ interface DashboardClientProps {
 }
 
 type DashboardTab = "kundli" | "palmistry" | "numerology";
-type KundliSubTab = "overview" | "planets" | "dasha" | "yogas" | "bphs";
+type KundliSubTab =
+  | "overview"
+  | "direct_results"
+  | "planets"
+  | "panchang"
+  | "kp_ashtak"
+  | "dasha"
+  | "dashas_adv"
+  | "yogas"
+  | "doshas_remedies"
+  | "bphs";
 
 export function DashboardClient({ initialUser }: DashboardClientProps) {
   const router = useRouter();
@@ -771,9 +786,14 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     {(
                       [
                         ["overview", "Chart & AI Insights"],
+                        ["direct_results", "Final Direct Results ★"],
+                        ["panchang", "Panchang, Vargas & Maitri"],
                         ["planets", "Planetary Table"],
-                        ["dasha", "120-Yr Dasha"],
+                        ["kp_ashtak", "KP & Ashtakvarga"],
+                        ["dasha", "120-Yr Vimshottari"],
+                        ["dashas_adv", "Yogini, Chara & 5-Yr"],
                         ["yogas", "Yogas & Doshas"],
+                        ["doshas_remedies", "Sade Sati, Manglik & Gems"],
                         ["bphs", "BPHS Shlokas & Strengths"],
                       ] as [KundliSubTab, string][]
                     ).map(([key, label]) => (
@@ -782,7 +802,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                         type="button"
                         onClick={() => {
                           setKundliSubTab(key);
-                          if (key === "bphs" && kundliReport) {
+                          if ((key === "bphs" || key === "direct_results") && kundliReport) {
                             void loadBphsDossier(kundliReport.id);
                           }
                         }}
@@ -820,7 +840,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-gold/40 px-4 py-2 text-xs font-semibold text-goldSoft hover:border-gold"
                   >
                     <Download className="h-4 w-4" />
-                    Download Complete BPHS PDF
+                    Download Complete 75+ Page PDF
                   </button>
                   <button
                     type="button"
@@ -1114,6 +1134,27 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               ))}
             </div>
           )}
+
+          {kundliReport && kundliSubTab === "direct_results" && (
+            <DirectResultsPanel
+              report={
+                bphsDossier?.direct_results ??
+                kundliReport.raw_astronomical_json.direct_results
+              }
+            />
+          )}
+
+          {kundliReport &&
+            (kundliSubTab === "panchang" ||
+              kundliSubTab === "kp_ashtak" ||
+              kundliSubTab === "dashas_adv" ||
+              kundliSubTab === "doshas_remedies") && (
+              <ComprehensiveKundliTabs
+                tab={kundliSubTab as ComprehensiveTabKey}
+                raw={kundliReport.raw_astronomical_json}
+                styleMode={chartStyle}
+              />
+            )}
 
           {kundliReport && kundliSubTab === "bphs" && (
             <div className="space-y-6">

@@ -20,6 +20,7 @@ from app.models import BirthProfile, KundliReport, User
 from app.schemas import (
     BPHSMatchedDossier,
     BirthProfileRead,
+    DirectResultsReport,
     KundliAIInterpretation,
     KundliGenerateRequest,
     KundliReportRead,
@@ -82,6 +83,21 @@ async def generate_kundli_report(
         )
         existing = existing_res.scalar_one_or_none()
         if existing is not None:
+            raw_json = existing.raw_astronomical_json or {}
+            if not raw_json.get("comprehensive_extras") or not raw_json.get("direct_results"):
+                upgraded = await asyncio.to_thread(
+                    AstroEngine().calculate_kundli,
+                    dob=profile.dob,
+                    tob=profile.tob,
+                    latitude=profile.latitude,
+                    longitude=profile.longitude,
+                    timezone_offset=profile.timezone_offset,
+                    full_name=profile.profile_name,
+                    gender=current_user.gender,
+                )
+                existing.raw_astronomical_json = upgraded.model_dump(mode="json")
+                await db.commit()
+                await db.refresh(existing)
             return KundliReportRead.model_validate(existing)
 
     astro_engine = AstroEngine()
@@ -205,7 +221,11 @@ async def get_kundli_bphs_dossier(
         )
 
     raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
-    if raw_kundli.bphs_extended is None:
+    if (
+        raw_kundli.bphs_extended is None
+        or raw_kundli.comprehensive_extras is None
+        or raw_kundli.direct_results is None
+    ):
         prof_res = await db.execute(
             select(BirthProfile).where(BirthProfile.id == report.profile_id)
         )
@@ -217,10 +237,28 @@ async def get_kundli_bphs_dossier(
             latitude=profile.latitude,
             longitude=profile.longitude,
             timezone_offset=profile.timezone_offset,
+            full_name=profile.profile_name,
+            gender=current_user.gender,
         )
 
     matcher = BPHSMatcherService()
     return await matcher.match_chart(db=db, raw_kundli=raw_kundli)
+
+
+@router.get("/{report_id}/direct-results", response_model=DirectResultsReport)
+async def get_kundli_direct_results(
+    report_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> DirectResultsReport:
+    """Return definitive positive/negative results cross-checked against BPHS, Vakri, Yuti, Drishti, Dashas & Live Gochar."""
+    dossier = await get_kundli_bphs_dossier(
+        report_id=report_id,
+        current_user=current_user,
+        db=db,
+    )
+    assert dossier.direct_results is not None
+    return dossier.direct_results
 
 
 @router.get("/{report_id}/pdf")
@@ -248,7 +286,11 @@ async def download_kundli_bphs_pdf(
 
     report, profile = row
     raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
-    if raw_kundli.bphs_extended is None or raw_kundli.comprehensive_extras is None:
+    if (
+        raw_kundli.bphs_extended is None
+        or raw_kundli.comprehensive_extras is None
+        or raw_kundli.direct_results is None
+    ):
         raw_kundli = await asyncio.to_thread(
             AstroEngine().calculate_kundli,
             dob=profile.dob,
@@ -365,7 +407,7 @@ async def compute_public_free_kundli(
         )
 
     cache_key = (
-        f"pub_kundli:{payload.dob}:{payload.tob}:{payload.latitude:.4f}:"
+        f"pub_kundli_v2:{payload.dob}:{payload.tob}:{payload.latitude:.4f}:"
         f"{payload.longitude:.4f}:{payload.timezone_offset:.2f}"
     )
     cached = await cache_get_json(cache_key)

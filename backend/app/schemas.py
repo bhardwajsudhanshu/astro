@@ -105,6 +105,33 @@ class WalletBalanceResponse(BaseModel):
     wallet_credits: int
 
 
+class ForgotPasswordRequest(BaseModel):
+    """Request to dispatch a 6-digit password reset code via email."""
+
+    identifier: str = Field(min_length=3, max_length=255)
+
+
+class ForgotPasswordResponse(BaseModel):
+    """Non-enumerating status message after requesting a password reset code."""
+
+    message: str
+
+
+class ResetPasswordRequest(BaseModel):
+    """Verify 6-digit password reset code and update password."""
+
+    identifier: str = Field(min_length=3, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Authenticated password update requiring current password verification."""
+
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 # ---------------------------------------------------------------------------
 # Birth Profile Schemas
 # ---------------------------------------------------------------------------
@@ -443,6 +470,62 @@ class BPHSRuleMatch(BaseModel):
     commentary_notes: str
 
 
+class LiveTransitPlanet(BaseModel):
+    """Current live sky (Gochar) sidereal position and transit house vs natal Lagna & Moon."""
+
+    planet: str
+    transit_sign: str
+    transit_sign_index: int = Field(ge=1, le=12)
+    formatted_degree: str
+    is_vakri: bool
+    house_from_lagna: int = Field(ge=1, le=12)
+    house_from_moon: int = Field(ge=1, le=12)
+    bav_bindus: int | None = None
+    sav_bindus: int | None = None
+    transit_effect: str
+
+
+class DirectPlanetVerdict(BaseModel):
+    """Definitive positive & negative outcome for one planet after full chart cross-checks."""
+
+    planet: str
+    headline: str
+    net_verdict: Literal["Strong Positive", "Positive", "Mixed (Conditioned)", "Challenging"]
+    house_d1: int = Field(ge=1, le=12)
+    house_chalit: int = Field(ge=1, le=12)
+    sign_name: str
+    navamsa_sign: str
+    functional_role: str
+    is_vakri: bool
+    is_combust: bool
+    avastha_summary: str
+    shadbala_status: str
+    ashtakvarga_summary: str
+    conjunctions: list[str] = Field(default_factory=list)
+    incoming_aspects: list[str] = Field(default_factory=list)
+    outgoing_aspects: list[str] = Field(default_factory=list)
+    dasha_activation: str
+    live_transit_summary: str
+    cross_check_factors: list[str] = Field(default_factory=list)
+    positive_results: list[str] = Field(default_factory=list)
+    negative_results: list[str] = Field(default_factory=list)
+    remedy_action: str
+    bphs_citations: list[str] = Field(default_factory=list)
+
+
+class DirectResultsReport(BaseModel):
+    """No-hedging deterministic Phaladesh cross-checking Lagna, Vakri, Yuti, Drishti, Dashas & Gochar."""
+
+    evaluated_at_utc: str
+    executive_verdict: str
+    lagna_and_chart_backbone: list[str] = Field(default_factory=list)
+    current_dasha_trigger_verdict: str
+    live_transits: list[LiveTransitPlanet] = Field(default_factory=list)
+    planet_verdicts: list[DirectPlanetVerdict] = Field(default_factory=list)
+    top_guaranteed_strengths: list[str] = Field(default_factory=list)
+    top_critical_cautions: list[str] = Field(default_factory=list)
+
+
 class BPHSMatchedDossier(BaseModel):
     """Complete zero-LLM-cost BPHS Vol. 1 report dossier assembled from PostgreSQL."""
 
@@ -455,6 +538,7 @@ class BPHSMatchedDossier(BaseModel):
     upagraha_effects: list[BPHSRuleMatch] = Field(default_factory=list)
     strength_and_longevity_principles: list[BPHSRuleMatch] = Field(default_factory=list)
     total_rules_matched: int = 0
+    direct_results: DirectResultsReport | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -851,6 +935,7 @@ class RawKundliData(BaseModel):
     yogas: list[YogaDetectionResult]
     bphs_extended: BPHSExtendedData | None = None
     comprehensive_extras: ComprehensiveKundliExtras | None = None
+    direct_results: DirectResultsReport | None = None
 
 
 # ---------------------------------------------------------------------------

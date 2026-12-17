@@ -17,6 +17,10 @@ import type { GenderType, LanguageCode } from "@/lib/types";
 export default function LoginPage() {
   const router = useRouter();
   const [isRegister, setIsRegister] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"none" | "request" | "verify">("none");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -30,8 +34,36 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
     try {
       const trimmedIdent = identifier.trim();
+      if (forgotStep === "request") {
+        const res = await apiFetch<{ message: string }>("/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ identifier: trimmedIdent }),
+        });
+        setInfoMessage(res.message);
+        setForgotStep("verify");
+        return;
+      }
+      if (forgotStep === "verify") {
+        const res = await apiFetch<{ message: string }>("/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: trimmedIdent,
+            code: resetCode.trim(),
+            new_password: newPassword,
+          }),
+        });
+        setInfoMessage(res.message);
+        setPassword("");
+        setResetCode("");
+        setNewPassword("");
+        setForgotStep("none");
+        setIsRegister(false);
+        return;
+      }
+
       if (isRegister) {
         const isEmail = trimmedIdent.includes("@");
         await apiFetch("/auth/register", {
@@ -108,10 +140,12 @@ export default function LoginPage() {
               type="button"
               onClick={() => {
                 setIsRegister(false);
+                setForgotStep("none");
                 setError(null);
+                setInfoMessage(null);
               }}
               className={`flex-1 rounded-lg py-2.5 transition ${
-                !isRegister
+                !isRegister && forgotStep === "none"
                   ? "bg-gold text-obsidian"
                   : "text-mutedSlate hover:text-starlight"
               }`}
@@ -122,10 +156,12 @@ export default function LoginPage() {
               type="button"
               onClick={() => {
                 setIsRegister(true);
+                setForgotStep("none");
                 setError(null);
+                setInfoMessage(null);
               }}
               className={`flex-1 rounded-lg py-2.5 transition ${
-                isRegister
+                isRegister && forgotStep === "none"
                   ? "bg-gold text-obsidian"
                   : "text-mutedSlate hover:text-starlight"
               }`}
@@ -135,16 +171,24 @@ export default function LoginPage() {
           </div>
 
           <h2 className="text-xl font-bold text-goldSoft">
-            {isRegister ? "Start Your Cosmic Journey" : "Welcome Back"}
+            {forgotStep !== "none"
+              ? "Reset Your Password"
+              : isRegister
+              ? "Start Your Cosmic Journey"
+              : "Welcome Back"}
           </h2>
           <p className="mt-1 text-xs text-mutedSlate">
-            {isRegister
+            {forgotStep === "request"
+              ? "Enter your registered email to receive a 6-digit password reset code."
+              : forgotStep === "verify"
+              ? "Enter the 6-digit code sent to your email and choose a new password."
+              : isRegister
               ? "Get 10 free credits immediately—synced across Web & Mobile."
               : "Access your saved birth charts, Kundli, Palm scans, and credits."}
           </p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {isRegister && (
+            {isRegister && forgotStep === "none" && (
               <>
                 <div>
                   <label className="mb-1 block text-xs text-mutedSlate">
@@ -199,6 +243,7 @@ export default function LoginPage() {
               </label>
               <input
                 required
+                autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm outline-none focus:border-gold"
@@ -206,39 +251,138 @@ export default function LoginPage() {
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs text-mutedSlate">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  required
-                  type={showPassword ? "text" : "password"}
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl border border-gold/25 bg-obsidian py-2.5 pl-3.5 pr-10 text-sm outline-none focus:border-gold"
-                  placeholder="Minimum 8 characters"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-2.5 text-mutedSlate hover:text-starlight"
-                  aria-label="Toggle password visibility"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
+            {forgotStep === "none" && (
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-xs text-mutedSlate">
+                    Password
+                  </label>
+                  {!isRegister && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep("request");
+                        setError(null);
+                        setInfoMessage(null);
+                      }}
+                      className="text-xs font-medium text-goldSoft hover:text-gold hover:underline"
+                    >
+                      Forgot password?
+                    </button>
                   )}
-                </button>
+                </div>
+                <div className="relative">
+                  <input
+                    required
+                    type={showPassword ? "text" : "password"}
+                    autoComplete={isRegister ? "new-password" : "current-password"}
+                    minLength={8}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-xl border border-gold/25 bg-obsidian py-2.5 pl-3.5 pr-10 text-sm outline-none focus:border-gold"
+                    placeholder="Minimum 8 characters"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-3 top-2.5 text-mutedSlate hover:text-starlight"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
+
+            {forgotStep === "verify" && (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs text-mutedSlate">
+                    6-Digit Reset Code
+                  </label>
+                  <input
+                    required
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    className="w-full rounded-xl border border-gold/25 bg-obsidian px-3.5 py-2.5 text-sm tracking-widest outline-none focus:border-gold"
+                    placeholder="123456"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-mutedSlate">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      required
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full rounded-xl border border-gold/25 bg-obsidian py-2.5 pl-3.5 pr-10 text-sm outline-none focus:border-gold"
+                      placeholder="Minimum 8 characters"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-2.5 text-mutedSlate hover:text-starlight"
+                      aria-label="Toggle password visibility"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {infoMessage && (
+              <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+                {infoMessage}
+              </p>
+            )}
 
             {error && (
-              <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
-                {error}
-              </p>
+              <div className="space-y-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                <p>{error}</p>
+                {isRegister && error.toLowerCase().includes("already exists") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRegister(false);
+                      setError(null);
+                    }}
+                    className="font-semibold text-goldSoft underline hover:text-gold"
+                  >
+                    Switch to Sign In with {identifier.trim() || "this account"} →
+                  </button>
+                )}
+                {!isRegister &&
+                  forgotStep === "none" &&
+                  error.toLowerCase().includes("invalid credentials") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep("request");
+                        setError(null);
+                      }}
+                      className="font-semibold text-goldSoft underline hover:text-gold"
+                    >
+                      Forgot password? Reset via Email →
+                    </button>
+                  )}
+              </div>
             )}
 
             <button
@@ -247,11 +391,29 @@ export default function LoginPage() {
               className="w-full rounded-xl bg-gold py-3.5 text-sm font-bold text-obsidian transition hover:bg-goldSoft disabled:opacity-60"
             >
               {loading
-                ? "Entering Cosmic Portal..."
+                ? "Processing..."
+                : forgotStep === "request"
+                ? "Send 6-Digit Reset Code"
+                : forgotStep === "verify"
+                ? "Verify Code & Update Password"
                 : isRegister
                 ? "Create Account & Enter Birth Details"
                 : "Sign In & View My Kundli"}
             </button>
+
+            {forgotStep !== "none" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotStep("none");
+                  setError(null);
+                  setInfoMessage(null);
+                }}
+                className="w-full text-center text-xs text-mutedSlate hover:text-goldSoft"
+              >
+                ← Back to Sign In
+              </button>
+            )}
           </form>
         </div>
       </div>

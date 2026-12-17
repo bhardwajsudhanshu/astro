@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     RAZORPAY_WEBHOOK_SECRET: str = ""
     REVENUECAT_WEBHOOK_AUTH_TOKEN: str = ""
 
+    # Email Delivery (SMTP for Password Reset & Notifications)
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_USE_TLS: bool = True
+    PASSWORD_RESET_CODE_TTL_SECONDS: int = 600
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

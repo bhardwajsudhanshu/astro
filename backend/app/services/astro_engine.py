@@ -28,6 +28,7 @@ from app.services.bphs_calculations import (
     compute_bphs_extended,
     detect_extended_bphs_yogas,
 )
+from app.services.direct_results_engine import DirectResultsEngine
 from app.services.vedic_advanced_engine import VedicAdvancedEngine
 
 # Module-level lock because pyswisseph maintains global C state for sidereal mode / ephe path.
@@ -612,7 +613,7 @@ class AstroEngine:
                 gender=gender,
             )
 
-        return RawKundliData(
+        raw_data = RawKundliData(
             ayanamsa_type="LAHIRI",
             ayanamsa_value=round(ayanamsa_val, 6),
             julian_day_ut=round(jd_ut, 6),
@@ -632,6 +633,8 @@ class AstroEngine:
             bphs_extended=bphs_extended,
             comprehensive_extras=comprehensive_extras,
         )
+        raw_data.direct_results = DirectResultsEngine.evaluate(raw_data)
+        return raw_data
 
     @staticmethod
     def _build_chart(
