@@ -771,10 +771,12 @@ class DirectResultsEngine:
                 for rule in all_rules:
                     hay = f"{rule.title} {rule.match_reason}".lower()
                     if pname.lower() in hay or pname_disp in hay:
+                        snippet = rule.shloka_text if len(rule.shloka_text) <= 220 else (rule.shloka_text[:217].rsplit(" ", 1)[0] + "...")
+                        title_str = rule.title if is_hi else rule.title
                         bphs_cites.append(
-                            f"बृहत् पाराशर होरा शास्त्र अध्याय {rule.chapter_number} ({rule.shloka_range}): {localize_text_terms_hi(rule.title)} — {rule.shloka_text[:170]}"
+                            f"बृहत् पाराशर होरा शास्त्र अध्याय {rule.chapter_number} ({rule.shloka_range}): {localize_text_terms_hi(title_str)} — {snippet}"
                             if is_hi
-                            else f"BPHS Ch.{rule.chapter_number} ({rule.shloka_range}): {rule.title} — {rule.shloka_text[:170]}"
+                            else f"BPHS Ch.{rule.chapter_number} ({rule.shloka_range}): {title_str} — {snippet}"
                         )
                     if len(bphs_cites) >= 3:
                         break

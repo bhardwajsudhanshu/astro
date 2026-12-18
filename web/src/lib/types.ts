@@ -561,6 +561,54 @@ export interface RawKundliData {
   bphs_extended?: BPHSExtendedData | null;
   comprehensive_extras?: ComprehensiveKundliExtras | null;
   direct_results?: DirectResultsReport | null;
+  marriage_report?: MarriageReport | null;
+}
+
+export interface MarriageTimingWindow {
+  year_label: string;
+  month_window: string;
+  start_date: string;
+  end_date: string;
+  dasha_combination: string;
+  transit_alignment: string;
+  probability_score: number;
+  confidence_tier: string;
+  reasoning: string;
+}
+
+export interface MarriageAgeTrigger {
+  bphs_ref: string;
+  indicated_age: string;
+  applies_strongly: boolean;
+  rule_explanation: string;
+}
+
+export interface SpouseProfile {
+  physical_appearance: string;
+  temperament_and_values: string;
+  career_and_background: string;
+  partner_direction_hint: string;
+  meeting_and_union_mode: string;
+}
+
+export interface RelationshipTrajectory {
+  marital_happiness_score: number;
+  overall_bond_forecast: string;
+  strengths: string[];
+  watch_areas: string[];
+  manglik_and_upapada_summary: string;
+}
+
+export interface MarriageReport {
+  headline_summary: string;
+  marriage_type: string;
+  timing_horizon: string;
+  primary_marriage_years: string[];
+  best_month_windows: MarriageTimingWindow[];
+  bphs_age_rules: MarriageAgeTrigger[];
+  spouse_profile: SpouseProfile;
+  relationship_trajectory: RelationshipTrajectory;
+  remedies_and_muhurta_guidance: string[];
 }
 
 export interface RemedyItem {

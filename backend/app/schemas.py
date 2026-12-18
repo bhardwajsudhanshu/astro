@@ -914,6 +914,63 @@ class ComprehensiveKundliExtras(BaseModel):
     varshaphal_5_years: list[VarshaphalYear]
 
 
+class MarriageTimingWindow(BaseModel):
+    """Specific year & month-level window when Dasha + Double Transit align for marriage."""
+
+    year_label: str
+    month_window: str
+    start_date: str
+    end_date: str
+    dasha_combination: str
+    transit_alignment: str
+    probability_score: int = Field(ge=0, le=100)
+    confidence_tier: str
+    reasoning: str
+
+
+class MarriageAgeTrigger(BaseModel):
+    """BPHS Ch. 18 (Shlokas 28-34) & classical age/delay indicator."""
+
+    bphs_ref: str
+    indicated_age: str
+    applies_strongly: bool
+    rule_explanation: str
+
+
+class SpouseProfile(BaseModel):
+    """Appearance, temperament, career, direction & union mode of future spouse."""
+
+    physical_appearance: str
+    temperament_and_values: str
+    career_and_background: str
+    partner_direction_hint: str
+    meeting_and_union_mode: str
+
+
+class RelationshipTrajectory(BaseModel):
+    """How married life unfolds across early years, maturity, harmony & friction areas."""
+
+    marital_happiness_score: int = Field(ge=0, le=100)
+    overall_bond_forecast: str
+    strengths: list[str]
+    watch_areas: list[str]
+    manglik_and_upapada_summary: str
+
+
+class MarriageReport(BaseModel):
+    """Comprehensive deterministic Marriage Timing, Partner Profile & Relationship Analysis."""
+
+    headline_summary: str
+    marriage_type: str
+    timing_horizon: str
+    primary_marriage_years: list[str]
+    best_month_windows: list[MarriageTimingWindow]
+    bphs_age_rules: list[MarriageAgeTrigger]
+    spouse_profile: SpouseProfile
+    relationship_trajectory: RelationshipTrajectory
+    remedies_and_muhurta_guidance: list[str]
+
+
 class RawKundliData(BaseModel):
     """Complete deterministic output of Swiss Ephemeris Kundli Engine."""
 
@@ -936,6 +993,7 @@ class RawKundliData(BaseModel):
     bphs_extended: BPHSExtendedData | None = None
     comprehensive_extras: ComprehensiveKundliExtras | None = None
     direct_results: DirectResultsReport | None = None
+    marriage_report: MarriageReport | None = None
 
 
 # ---------------------------------------------------------------------------

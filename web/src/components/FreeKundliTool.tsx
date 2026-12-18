@@ -14,6 +14,7 @@ import {
 } from "@/components/ComprehensiveKundliTabs";
 import { DirectResultsPanel } from "@/components/DirectResultsPanel";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
+import { MarriageReportPanel } from "@/components/MarriageReportPanel";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import {
@@ -34,6 +35,7 @@ type ResultTab =
   | "dasha"
   | "dashas_adv"
   | "yogas"
+  | "marriage"
   | "doshas_remedies";
 
 export function FreeKundliTool() {
@@ -287,6 +289,7 @@ export function FreeKundliTool() {
                   ["dasha", ui.tabs.dasha],
                   ["dashas_adv", ui.tabs.dashas_adv],
                   ["yogas", ui.tabs.yogas],
+                  ["marriage", ui.tabs.marriage],
                   ["doshas_remedies", ui.tabs.doshas_remedies],
                 ] as [ResultTab, string][]
               ).map(([key, label]) => (
@@ -493,6 +496,10 @@ export function FreeKundliTool() {
 
           {resultTab === "direct_results" && (
             <DirectResultsPanel report={data.direct_results} />
+          )}
+
+          {resultTab === "marriage" && (
+            <MarriageReportPanel report={data.marriage_report} />
           )}
 
           {(resultTab === "panchang" ||

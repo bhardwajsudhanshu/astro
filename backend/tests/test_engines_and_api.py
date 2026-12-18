@@ -553,3 +553,145 @@ async def test_bilingual_hindi_kundli_direct_results_and_pdf() -> None:
         assert body["direct_results"] is not None
         assert "लग्न" in body["direct_results"]["executive_verdict"]
 
+
+@pytest.mark.asyncio
+async def test_bphs_matcher_sanitized_accurate_en_and_hi() -> None:
+    """Verify BPHSMatcherService strips scan mojibake and matches exact lagna, bhavas, yogas, avasthas, karakamsa & upagrahas."""
+    from app.models import LanguageCode
+
+    raw = AstroEngine().calculate_kundli(
+        dob=date(1995, 12, 7),
+        tob=time(19, 12, 0),
+        latitude=25.3007,
+        longitude=85.2494,
+        timezone_offset=5.5,
+        reference_date=date(2026, 12, 16),
+    )
+    matcher = BPHSMatcherService()
+    try:
+        async with AsyncSessionLocal() as db:
+            dossier_en = await matcher.match_chart(db, raw, language=LanguageCode.EN)
+            dossier_hi = await matcher.match_chart(db, raw, language=LanguageCode.HI)
+    finally:
+        await engine.dispose()
+
+    for lang_lbl, d in (("en", dossier_en), ("hi", dossier_hi)):
+        assert len(d.lagna_and_functional_nature) == 2
+        assert len(d.bhava_lord_effects) == 12
+        assert len(d.house_by_house_effects) == 12
+        assert len(d.planetary_avasthas) == 9
+        assert len(d.strength_and_longevity_principles) == 2
+        assert d.strength_and_longevity_principles[0].shloka_text != d.strength_and_longevity_principles[1].shloka_text
+
+        lagna_blob = " ".join((r.title + " " + r.shloka_text) for r in d.lagna_and_functional_nature).lower()
+        assert "scorpio ascendant" not in lagna_blob
+        assert "sagittarius ascendant" not in lagna_blob
+
+        all_rules = (
+            d.lagna_and_functional_nature
+            + d.bhava_lord_effects
+            + d.house_by_house_effects
+            + d.active_yogas_and_doshas
+            + d.planetary_avasthas
+            + d.karakamsa_and_padas
+            + d.upagraha_effects
+            + d.strength_and_longevity_principles
+        )
+        all_blob = " ".join(f"{r.title} {r.match_reason} {r.shloka_text} {r.commentary_notes}" for r in all_rules)
+        for bad in ("dlqtci", "qFqUil", "wonderlFuck", "^t/G", "CJ.iISSIFICATION", "Crcrnini", "nfri", "wdga:", ".rfaa:", "Gajakesari"):
+            assert bad not in all_blob, f"Unexpected token {bad!r} in {lang_lbl}"
+        # Every single matched rule must include rich multi-directional commentary_notes
+        for r in all_rules:
+            assert len(r.commentary_notes) >= 160, f"Missing deep commentary in {lang_lbl} {r.rule_code}: {r.commentary_notes!r}"
+            assert "• " in r.commentary_notes
+
+    for r in dossier_hi.upagraha_effects + dossier_hi.planetary_avasthas:
+        for eng_leak in ("Gamana", "Prakasana", "Sabha", "If Dhuma", "If Vyatipata"):
+            assert eng_leak not in r.shloka_text
+            assert eng_leak not in r.commentary_notes
+
+    # Ensure English PDF renders cleanly without table row height overflow with multi-directional notes
+    en_pdf = KundliPdfService().generate_pdf(
+        profile_name="Gemini MultiDir Test",
+        birth_profile=None,
+        raw_kundli=raw,
+        dossier=dossier_en,
+        chart_style="north",
+        language=LanguageCode.EN,
+    )
+    assert en_pdf.startswith(b"%PDF-")
+    assert len(en_pdf) > 25_000
+
+
+@pytest.mark.asyncio
+async def test_marriage_engine_windows_spouse_and_pdf_bilingual() -> None:
+    """Verify deterministic Marriage Timing (Years/Months), Spouse Profile, Relationship Trajectory & EN/HI PDF."""
+    from app.models import LanguageCode
+    from app.services.hindi_localization import localize_raw_kundli_copy_hi
+    from app.services.marriage_engine import MarriageAnalysisEngine
+
+    raw = AstroEngine().calculate_kundli(
+        dob=date(1995, 12, 7),
+        tob=time(19, 12, 0),
+        latitude=25.3007,
+        longitude=85.2494,
+        timezone_offset=5.5,
+        reference_date=date(2026, 12, 16),
+    )
+    mar_en = raw.marriage_report
+    assert mar_en is not None
+    assert len(mar_en.primary_marriage_years) >= 1
+    assert len(mar_en.best_month_windows) >= 2
+    assert len(mar_en.bphs_age_rules) == 5
+    assert 38 <= mar_en.relationship_trajectory.marital_happiness_score <= 95
+    assert len(mar_en.spouse_profile.physical_appearance) > 40
+    assert len(mar_en.remedies_and_muhurta_guidance) >= 3
+
+    mar_hi = MarriageAnalysisEngine.evaluate(
+        raw, gender="male", language=LanguageCode.HI, reference_date=date(2026, 12, 16)
+    )
+    assert any("\u0900" <= ch <= "\u097f" for ch in mar_hi.headline_summary)
+    assert any("\u0900" <= ch <= "\u097f" for ch in mar_hi.spouse_profile.physical_appearance)
+    assert len(mar_hi.best_month_windows) >= 2
+
+    # Ensure Hindi PDF renders seamlessly with the dedicated Marriage chapter
+    try:
+        async with AsyncSessionLocal() as db:
+            dossier_hi = await BPHSMatcherService().match_chart(db, raw, language=LanguageCode.HI)
+    finally:
+        await engine.dispose()
+    raw_hi = localize_raw_kundli_copy_hi(raw)
+    raw_hi.direct_results = dossier_hi.direct_results  # type: ignore[attr-defined]
+    raw_hi.marriage_report = mar_hi  # type: ignore[attr-defined]
+    hi_pdf = KundliPdfService().generate_pdf(
+        profile_name="विवाह परीक्षण",
+        birth_profile=None,
+        raw_kundli=raw_hi,  # type: ignore[arg-type]
+        dossier=dossier_hi,
+        chart_style="north",
+        language=LanguageCode.HI,
+    )
+    assert hi_pdf.startswith(b"%PDF-")
+    assert len(hi_pdf) > 25_000
+
+    # Verify /public-free returns marriage_report in both languages
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        for lang in ("en", "hi"):
+            resp = await client.post(
+                "/api/v1/kundli/public-free",
+                json={
+                    "dob": "1995-12-07",
+                    "tob": "19:12:00",
+                    "latitude": 25.3007,
+                    "longitude": 85.2494,
+                    "timezone_offset": 5.5,
+                    "language": lang,
+                },
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["marriage_report"] is not None
+            assert len(body["marriage_report"]["best_month_windows"]) >= 2
+
+

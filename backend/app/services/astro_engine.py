@@ -10,7 +10,7 @@ from typing import Final
 
 import swisseph as swe
 
-from app.models import GenderType
+from app.models import GenderType, LanguageCode
 from app.schemas import (
     ActiveDashaSnapshot,
     AntardashaPeriod,
@@ -29,6 +29,7 @@ from app.services.bphs_calculations import (
     detect_extended_bphs_yogas,
 )
 from app.services.direct_results_engine import DirectResultsEngine
+from app.services.marriage_engine import MarriageAnalysisEngine
 from app.services.vedic_advanced_engine import VedicAdvancedEngine
 
 # Module-level lock because pyswisseph maintains global C state for sidereal mode / ephe path.
@@ -634,6 +635,13 @@ class AstroEngine:
             comprehensive_extras=comprehensive_extras,
         )
         raw_data.direct_results = DirectResultsEngine.evaluate(raw_data)
+        gender_val = gender.value if hasattr(gender, "value") else (str(gender) if gender else "other")
+        raw_data.marriage_report = MarriageAnalysisEngine.evaluate(
+            raw_data,
+            gender=gender_val,
+            language=LanguageCode.EN,
+            reference_date=ref_date,
+        )
         return raw_data
 
     @staticmethod

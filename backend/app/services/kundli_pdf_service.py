@@ -1371,6 +1371,47 @@ class KundliPdfService:
                 if idx_v % 2 == 1 or idx_v == len(direct.planet_verdicts) - 1:
                     story.append(PageBreak())
 
+        mar = raw_kundli.marriage_report
+        if mar is not None:
+            story.append(self._section_banner("Comprehensive Marriage Analysis — Years, Month Windows, Spouse & Bond Forecast"))
+            story.append(Spacer(1, 6))
+            story.append(self._quote_box(mar.headline_summary, f"{mar.marriage_type} | {mar.timing_horizon}"))
+            story.append(Spacer(1, 6))
+            story.append(self._p("Predicted Marriage Years & Best Month Windows (7-Year Dasha + Double Transit)", "h2"))
+            m_rows = [
+                [w.year_label, w.month_window, w.dasha_combination, w.transit_alignment, f"{w.probability_score}% ({w.confidence_tier})"]
+                for w in mar.best_month_windows
+            ]
+            story.append(self._styled_table(
+                ["Year", "Best Month Window", "Active Dasha", "Gochar Alignment", "Score"],
+                m_rows, [45, 95, 115, 145, 80], pad_v=4,
+            ))
+            story.append(Spacer(1, 6))
+            story.append(self._p("Future Spouse Profile (Appearance, Temperament, Career & Direction)", "h2"))
+            sp = mar.spouse_profile
+            story.append(self._p(f"Physical Appearance: {sp.physical_appearance}", "small"))
+            story.append(self._p(f"Temperament & Values: {sp.temperament_and_values}", "small"))
+            story.append(self._p(f"Career & Background: {sp.career_and_background}", "small"))
+            story.append(self._p(f"Origin & Union Mode: {sp.partner_direction_hint} {sp.meeting_and_union_mode}", "small"))
+            story.append(Spacer(1, 6))
+            story.append(self._p(f"How Married Life Will Unfold (Harmony Score: {mar.relationship_trajectory.marital_happiness_score}/100)", "h2"))
+            story.append(self._p(mar.relationship_trajectory.overall_bond_forecast, "small"))
+            for st_item in mar.relationship_trajectory.strengths:
+                story.append(self._p(f"+ Strength: {st_item}", "small"))
+            for wt_item in mar.relationship_trajectory.watch_areas:
+                story.append(self._p(f"- Watch Area: {wt_item}", "small"))
+            story.append(self._p(f"Manglik & Upapada: {mar.relationship_trajectory.manglik_and_upapada_summary}", "small_bold"))
+            story.append(Spacer(1, 6))
+            story.append(self._p("BPHS Ch. 18 (S.28-34) Age Rules & Muhurta Guidance", "h2"))
+            a_rows = [
+                [r.bphs_ref, r.indicated_age, "Active" if r.applies_strongly else "Reference", r.rule_explanation]
+                for r in mar.bphs_age_rules
+            ]
+            story.append(self._styled_table(["Ref", "Age Window", "Status", "BPHS Rule"], a_rows, [85, 85, 55, 255], pad_v=3))
+            for rem_m in mar.remedies_and_muhurta_guidance:
+                story.append(self._p(f"• {rem_m}", "small"))
+            story.append(PageBreak())
+
         story.append(self._section_banner(f"Brihat Parashara Hora Shastra (BPHS Vol. 1) Scriptural Dossier ({dossier.total_rules_matched} Matched Rules)"))
         story.append(Spacer(1, 8))
         sections: list[tuple[str, list[BPHSRuleMatch]]] = [
@@ -1380,6 +1421,7 @@ class KundliPdfService:
             ("Active Yogas & Doshas", dossier.active_yogas_and_doshas),
             ("Planetary Avasthas & Strengths", dossier.planetary_avasthas),
             ("Karakamsa, Padas & Upagrahas", dossier.karakamsa_and_padas + dossier.upagraha_effects),
+            ("Shodashavarga, Shadbala & Maraka Rules", dossier.strength_and_longevity_principles),
         ]
         for sec_title, rule_list in sections:
             if not rule_list:
@@ -1390,7 +1432,7 @@ class KundliPdfService:
                     f"Ch.{r.chapter_number}\n{r.shloka_range}\n(p.{r.page_number})",
                     r.rule_category.replace("_", " ").title(),
                     f"{r.title}\nWhy: {r.match_reason}",
-                    f"{r.shloka_text[:320]}" + (f"\nNotes: {r.commentary_notes[:180]}" if r.commentary_notes else ""),
+                    f"{r.shloka_text}" + (f"\n\nMulti-Directional Analysis:\n{r.commentary_notes}" if r.commentary_notes else ""),
                 ]
                 for r in rule_list
             ]

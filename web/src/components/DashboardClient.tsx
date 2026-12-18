@@ -28,6 +28,7 @@ import {
 } from "@/components/ComprehensiveKundliTabs";
 import { DirectResultsPanel } from "@/components/DirectResultsPanel";
 import { KundliChartSvg } from "@/components/KundliChartSvg";
+import { MarriageReportPanel } from "@/components/MarriageReportPanel";
 import { useLanguage } from "@/components/LanguageProvider";
 import { RazorpayCheckoutModal } from "@/components/RazorpayCheckoutModal";
 import {
@@ -56,6 +57,7 @@ import type {
   DominantHand,
   KundliReport,
   LanguageCode,
+  MarriageReport,
   NumerologyReport,
   PalmistryReport,
   User,
@@ -75,6 +77,7 @@ type KundliSubTab =
   | "dasha"
   | "dashas_adv"
   | "yogas"
+  | "marriage"
   | "doshas_remedies"
   | "bphs";
 
@@ -127,6 +130,8 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
   const [chatStreaming, setChatStreaming] = useState(false);
 
   const [bphsDossierLang, setBphsDossierLang] = useState<LanguageCode | null>(null);
+  const [marriageReportFallback, setMarriageReportFallback] = useState<MarriageReport | null>(null);
+  const [marriageLang, setMarriageLang] = useState<LanguageCode | null>(null);
 
   const generateKundliForProfile = useCallback(
     async (profileId: string, lang: LanguageCode, force = false) => {
@@ -148,6 +153,8 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
         setKundliReport(report);
         setBphsDossier(null);
         setBphsDossierLang(null);
+        setMarriageReportFallback(null);
+        setMarriageLang(null);
       } catch (err) {
         setErrorBanner(
           err instanceof Error ? err.message : "Kundli generation failed"
@@ -157,6 +164,22 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       }
     },
     []
+  );
+
+  const loadMarriageReport = useCallback(
+    async (reportId: string, targetLang: LanguageCode = activeLang) => {
+      if (marriageReportFallback && marriageLang === targetLang) return;
+      try {
+        const res = await apiFetch<MarriageReport>(
+          `/kundli/${reportId}/marriage?language=${targetLang}`
+        );
+        setMarriageReportFallback(res);
+        setMarriageLang(targetLang);
+      } catch {
+        // fallback gracefully to embedded report if available
+      }
+    },
+    [activeLang, marriageLang, marriageReportFallback]
   );
 
   const loadBphsDossier = useCallback(
@@ -867,6 +890,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                         ["dasha", ui.tabs.dasha],
                         ["dashas_adv", ui.tabs.dashas_adv],
                         ["yogas", ui.tabs.yogas],
+                        ["marriage", ui.tabs.marriage],
                         ["doshas_remedies", ui.tabs.doshas_remedies],
                         ["bphs", ui.tabs.bphs],
                       ] as [KundliSubTab, string][]
@@ -878,6 +902,8 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                           setKundliSubTab(key);
                           if ((key === "bphs" || key === "direct_results") && kundliReport) {
                             void loadBphsDossier(kundliReport.id, activeLang);
+                          } else if (key === "marriage" && kundliReport && !kundliReport.raw_astronomical_json.marriage_report) {
+                            void loadMarriageReport(kundliReport.id, activeLang);
                           }
                         }}
                         className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
@@ -1230,6 +1256,15 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
             />
           )}
 
+          {kundliReport && kundliSubTab === "marriage" && (
+            <MarriageReportPanel
+              report={
+                kundliReport.raw_astronomical_json.marriage_report ??
+                marriageReportFallback
+              }
+            />
+          )}
+
           {kundliReport &&
             (kundliSubTab === "panchang" ||
               kundliSubTab === "kp_ashtak" ||
@@ -1375,15 +1410,25 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                             className="rounded-xl border border-white/10 bg-obsidian/60 p-3.5 text-xs"
                           >
                             <div className="font-bold text-goldSoft">
-                              {r.match_reason} — BPHS Ch.{r.chapter_number} S.{r.shloka_range} (p.{r.page_number})
+                              {r.title} • {r.match_reason} —{" "}
+                              {isHi
+                                ? `बृहत् पाराशर अध्याय ${r.chapter_number}, श्लोक ${r.shloka_range} (पृ.${r.page_number})`
+                                : `BPHS Ch.${r.chapter_number} S.${r.shloka_range} (p.${r.page_number})`}
                             </div>
-                            <p className="mt-1.5 whitespace-pre-line text-starlight/90">
+                            <p className="mt-1.5 whitespace-pre-line font-medium text-starlight/95">
                               {r.shloka_text}
                             </p>
                             {r.commentary_notes && (
-                              <p className="mt-1.5 text-[11px] text-mutedSlate">
-                                Notes: {r.commentary_notes}
-                              </p>
+                              <div className="mt-2.5 rounded-lg border border-gold/20 bg-white/[0.03] p-3">
+                                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-nebulaTeal">
+                                  {isHi
+                                    ? "विस्तृत बहु-आयामी विश्लेषण (सभी दिशाएं)"
+                                    : "Detailed Multi-Directional Chart Analysis"}
+                                </div>
+                                <p className="whitespace-pre-line text-[11.5px] leading-relaxed text-starlight/85">
+                                  {r.commentary_notes}
+                                </p>
+                              </div>
                             )}
                           </div>
                         ))}

@@ -555,18 +555,89 @@ def generate_hindi_kundli_pdf(
         <div class="pagebreak"></div>
         """)
 
+    # 10B. DEDICATED MARRIAGE YEAR, MONTH WINDOWS & SPOUSE PROFILE
+    mar = raw_kundli.marriage_report
+    if mar is not None:
+        win_rows = [
+            [w.year_label, w.month_window, w.dasha_combination, w.transit_alignment, f"{w.probability_score}% ({w.confidence_tier})"]
+            for w in mar.best_month_windows
+        ]
+        age_rows = [
+            [r.bphs_ref, r.indicated_age, "सक्रिय" if r.applies_strongly else "संदर्भ", r.rule_explanation]
+            for r in mar.bphs_age_rules
+        ]
+        s_items = "".join(f"<li>+ {_e(s)}</li>" for s in mar.relationship_trajectory.strengths)
+        w_items = "".join(f"<li>• {_e(w)}</li>" for w in mar.relationship_trajectory.watch_areas)
+        rem_items = "".join(f"<li>{_e(x)}</li>" for x in mar.remedies_and_muhurta_guidance)
+        sections.append(f"""
+        {_banner("विस्तृत विवाह विश्लेषण — वर्ष, शुभ मास, जीवनसाथी का स्वरूप व दांपत्य भविष्य")}
+        {_quote(mar.headline_summary, f"{mar.marriage_type} | {mar.timing_horizon}")}
+        <h3>संभावित विवाह वर्ष एवं शुभ मास (दशा + गुरु-शनि दोहरा गोचर)</h3>
+        {_tbl(["वर्ष", "शुभ मास अवधि", "सक्रिय दशा", "गोचर स्थिति", "प्रबलता"], win_rows, ["10%", "20%", "24%", "28%", "18%"])}
+        <h3>जीवनसाथी का स्वरूप, स्वभाव, करियर व दिशा</h3>
+        <div class="card">
+          <p><b>शारीरिक रूप-रंग व आकर्षण:</b> {_e(mar.spouse_profile.physical_appearance)}</p>
+          <p><b>स्वभाव व मूल्य:</b> {_e(mar.spouse_profile.temperament_and_values)}</p>
+          <p><b>करियर व पृष्ठभूमि:</b> {_e(mar.spouse_profile.career_and_background)}</p>
+          <p><b>दिशा एवं मिलन विधि:</b> {_e(mar.spouse_profile.partner_direction_hint)} {_e(mar.spouse_profile.meeting_and_union_mode)}</p>
+        </div>
+        <h3>दांपत्य जीवन कैसा चलेगा? (स्कोर: {mar.relationship_trajectory.marital_happiness_score}/100)</h3>
+        <div class="card">
+          <p>{_e(mar.relationship_trajectory.overall_bond_forecast)}</p>
+          <div class="two-col">
+            <div class="pos-box"><b>मजबूत पक्ष:</b><ul>{s_items}</ul></div>
+            <div class="neg-box"><b>सावधानी व संतुलन बिंदु:</b><ul>{w_items}</ul></div>
+          </div>
+          <p><b>उपपद व मांगलिक सार:</b> {_e(mar.relationship_trajectory.manglik_and_upapada_summary)}</p>
+        </div>
+        <h3>बृहत् पाराशर अध्याय 18 विवाह आयु सूत्र एवं मुहूर्त मार्गदर्शन</h3>
+        {_tbl(["शास्त्र संदर्भ", "आयु योग", "स्थिति", "विवरण"], age_rows, ["18%", "18%", "12%", "52%"])}
+        <div class="card"><b>उपाय एवं शुद्ध मुहूर्त निर्देश:</b><ul>{rem_items}</ul></div>
+        <div class="pagebreak"></div>
+        """)
+
     # 11. BPHS RULES + EXECUTIVE AI SYNTHESIS
+    bphs_cat_hi = {
+        "lagna_nature": "लग्न एवं योगकारक",
+        "bhava_lord_effect": "भावेश फल (अ. 24)",
+        "house_effect": "भाव फल (अ. 12-23)",
+        "yoga": "योग फल",
+        "raj_yoga": "राजयोग",
+        "dhana_yoga": "धनयोग",
+        "nabhasa_yoga": "नाभस योग",
+        "avastha": "ग्रह अवस्था (अ. 45)",
+        "karakamsa": "कारकांश (अ. 33)",
+        "pada": "आरूढ़ पद (अ. 29)",
+        "upagraha": "उपग्रह (अ. 25)",
+        "strength_principle": "षड्बल सिद्धांत",
+        "longevity_maraka": "आयु व मारक",
+    }
     bphs_list: list[BPHSRuleMatch] = (
         dossier.lagna_and_functional_nature
         + dossier.bhava_lord_effects
         + dossier.house_by_house_effects
         + dossier.active_yogas_and_doshas
         + dossier.planetary_avasthas
-    )[:45]
-    bphs_rows = [
-        [f"अध्याय {r.chapter_number}\n{r.shloka_range}", r.rule_category, f"{r.title}\n({r.match_reason})", r.shloka_text[:240]]
-        for r in bphs_list
-    ]
+        + dossier.karakamsa_and_padas
+        + dossier.upagraha_effects
+        + dossier.strength_and_longevity_principles
+    )[:100]
+    bphs_cards = ""
+    for r in bphs_list:
+        cat_hi = bphs_cat_hi.get(r.rule_category, r.rule_category)
+        notes_html = (
+            f'<div style="margin-top:4px;padding:5px 7px;background:#FFF9DF;border-left:2.5px solid #D4AF37;font-size:7.8pt;line-height:1.45;">{_e(r.commentary_notes)}</div>'
+            if r.commentary_notes
+            else ""
+        )
+        bphs_cards += f"""
+        <div class="card">
+          <div style="font-weight:bold;color:#1C2245;font-size:8.6pt;">{_e(r.title)} • <span style="color:#B45309;">{_e(r.match_reason)}</span></div>
+          <div style="color:#6B7280;font-size:7.4pt;margin-bottom:3px;">बृहत् पाराशर अध्याय {r.chapter_number}, श्लोक {r.shloka_range} (पृ.{r.page_number}) • {_e(cat_hi)}</div>
+          <p>{_e(r.shloka_text)}</p>
+          {notes_html}
+        </div>
+        """
     ai_block = ""
     if ai_interpretation is not None:
         ai_block = f"""
@@ -581,7 +652,7 @@ def generate_hindi_kundli_pdf(
 
     sections.append(f"""
     {_banner(f"बृहत् पाराशर होरा शास्त्र नियम संदर्भ ({dossier.total_rules_matched} मिलान नियम)")}
-    {_tbl(["अध्याय / श्लोक", "वर्ग", "नियम एवं कारण", "शास्त्रीय सूत्र विवरण"], bphs_rows, ["12%", "14%", "34%", "40%"])}
+    {bphs_cards}
     {ai_block}
     """)
 

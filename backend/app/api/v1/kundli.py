@@ -24,6 +24,7 @@ from app.schemas import (
     KundliAIInterpretation,
     KundliGenerateRequest,
     KundliReportRead,
+    MarriageReport,
     RawKundliData,
     RemedyItem,
 )
@@ -31,6 +32,7 @@ from app.services.ai_orchestrator import AIOrchestrationError, AIOrchestrator
 from app.services.astro_engine import AstroEngine
 from app.services.bphs_matcher import BPHSMatcherService
 from app.services.direct_results_engine import DirectResultsEngine
+from app.services.marriage_engine import MarriageAnalysisEngine
 from app.services.hindi_localization import (
     hi_nakshatra,
     hi_planet,
@@ -101,7 +103,7 @@ async def generate_kundli_report(
                 for h in moon_houses
                 for p in (h.get("planets_in_house") or [])
             )
-            if not raw_json.get("comprehensive_extras") or not raw_json.get("direct_results") or has_short_names:
+            if not raw_json.get("comprehensive_extras") or not raw_json.get("direct_results") or not raw_json.get("marriage_report") or has_short_names:
                 upgraded = await asyncio.to_thread(
                     AstroEngine().calculate_kundli,
                     dob=profile.dob,
@@ -124,6 +126,12 @@ async def generate_kundli_report(
                 )
                 loc_raw = localize_raw_kundli_copy_hi(validated_existing.raw_astronomical_json)
                 loc_raw.direct_results = dossier_hi.direct_results  # type: ignore[attr-defined]
+                loc_raw.marriage_report = await asyncio.to_thread(  # type: ignore[attr-defined]
+                    MarriageAnalysisEngine.evaluate,
+                    validated_existing.raw_astronomical_json,
+                    gender=current_user.gender.value,
+                    language=LanguageCode.HI,
+                )
                 validated_existing.raw_astronomical_json = loc_raw  # type: ignore[assignment]
             return validated_existing
 
@@ -187,6 +195,12 @@ async def generate_kundli_report(
         )
         loc_raw = localize_raw_kundli_copy_hi(validated.raw_astronomical_json)
         loc_raw.direct_results = dossier_hi.direct_results  # type: ignore[attr-defined]
+        loc_raw.marriage_report = await asyncio.to_thread(  # type: ignore[attr-defined]
+            MarriageAnalysisEngine.evaluate,
+            validated.raw_astronomical_json,
+            gender=current_user.gender.value,
+            language=LanguageCode.HI,
+        )
         validated.raw_astronomical_json = loc_raw  # type: ignore[assignment]
     return validated
 
@@ -304,6 +318,38 @@ async def get_kundli_direct_results(
     return dossier.direct_results
 
 
+@router.get("/{report_id}/marriage", response_model=MarriageReport)
+async def get_kundli_marriage_report(
+    report_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    language: Annotated[LanguageCode | None, Query()] = None,
+) -> MarriageReport:
+    """Return dedicated deterministic Marriage Year, Month Windows, Partner Profile & Relationship Forecast."""
+    stmt = (
+        select(KundliReport)
+        .join(BirthProfile, KundliReport.profile_id == BirthProfile.id)
+        .where(
+            KundliReport.id == report_id,
+            BirthProfile.user_id == current_user.id,
+        )
+    )
+    report = (await db.execute(stmt)).scalar_one_or_none()
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Kundli report not found.",
+        )
+    raw_kundli = RawKundliData.model_validate(report.raw_astronomical_json)
+    target_lang = language or report.language or current_user.preferred_language
+    return await asyncio.to_thread(
+        MarriageAnalysisEngine.evaluate,
+        raw_kundli,
+        gender=current_user.gender.value,
+        language=target_lang,
+    )
+
+
 @router.get("/{report_id}/pdf")
 async def download_kundli_bphs_pdf(
     report_id: uuid.UUID,
@@ -358,6 +404,12 @@ async def download_kundli_bphs_pdf(
     if target_lang == LanguageCode.HI:
         raw_for_pdf = localize_raw_kundli_copy_hi(raw_kundli)
         raw_for_pdf.direct_results = dossier.direct_results  # type: ignore[attr-defined]
+        raw_for_pdf.marriage_report = await asyncio.to_thread(  # type: ignore[attr-defined]
+            MarriageAnalysisEngine.evaluate,
+            raw_kundli,
+            gender=current_user.gender.value,
+            language=LanguageCode.HI,
+        )
         if report.language != LanguageCode.HI:
             ai_interp = _build_bphs_fallback_interpretation(
                 raw_kundli=raw_kundli,
@@ -366,6 +418,13 @@ async def download_kundli_bphs_pdf(
             )
     else:
         raw_for_pdf = raw_kundli
+        if raw_for_pdf.marriage_report is None:
+            raw_for_pdf.marriage_report = await asyncio.to_thread(
+                MarriageAnalysisEngine.evaluate,
+                raw_for_pdf,
+                gender=current_user.gender.value,
+                language=LanguageCode.EN,
+            )
 
     pdf_bytes = await asyncio.to_thread(
         KundliPdfService().generate_pdf,
@@ -528,7 +587,7 @@ async def compute_public_free_kundli(
         )
 
     cache_key = (
-        f"pub_kundli_v4:{payload.language.value}:{payload.dob}:{payload.tob}:{payload.latitude:.4f}:"
+        f"pub_kundli_v5:{payload.language.value}:{payload.dob}:{payload.tob}:{payload.latitude:.4f}:"
         f"{payload.longitude:.4f}:{payload.timezone_offset:.2f}"
     )
     cached = await cache_get_json(cache_key)
@@ -545,8 +604,14 @@ async def compute_public_free_kundli(
         timezone_offset=payload.timezone_offset,
     )
     if payload.language == LanguageCode.HI:
-        raw = localize_raw_kundli_copy_hi(raw)  # type: ignore[assignment]
-        raw.direct_results = DirectResultsEngine.evaluate(raw, language=LanguageCode.HI)
+        raw_en = raw
+        raw = localize_raw_kundli_copy_hi(raw_en)  # type: ignore[assignment]
+        raw.direct_results = DirectResultsEngine.evaluate(raw_en, language=LanguageCode.HI)
+        raw.marriage_report = await asyncio.to_thread(
+            MarriageAnalysisEngine.evaluate,
+            raw_en,
+            language=LanguageCode.HI,
+        )
 
     await cache_set_json(cache_key, raw.model_dump(mode="json"), ttl_seconds=86400)
     return raw
